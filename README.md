@@ -47,14 +47,35 @@ Filen kan kopieres eller sendes og åpnes i Chrome, Edge, Firefox eller Safari p
 - **⋯ → Last inn Excel-fil** erstatter dataene i appen med en Excel-fil.
 - **⋯ → Tilbakestill til innebygde data** forkaster endringene i nettleseren.
 
+## Vannmålere — `vann.html`
+
+En egen app i samme stil for avlesning av vannmålere. Den åpnes på samme måte (én fil, innlogging, kryptert).
+
+- **Søk** etter eier (navn), avtalenr. (AvtLnr), Gnr, Bnr, Fnr, Snr eller Gnr/Bnr/Fnr/Snr samlet (f.eks. `21/151`).
+  Velg feltet i «Søk i» for nøyaktig søk; «Alle felt» søker overalt.
+- **Ny målerstand** skrives rett på kortet og godkjennes med ✓ eller Enter. Kortet blir **grønt** når standen er
+  registrert; kort uten ny stand er **røde**. Rask arbeidsflyt: søk → Enter → skriv stand → Enter → neste søk.
+- **Kontroll**: stand lavere enn forrige eller uvanlig høyt forbruk må bekreftes med ✓ en gang til, og vises
+  under «Kontroll» (også «Uendret» = null forbruk).
+- **Blyanten** på hvert kort redigerer alle data (eier, adresse, numre, andeler, avlesninger, merknad).
+  Ved ny eier noteres den tidligere eieren automatisk i merknaden.
+- **Etter vei** grupperer målerne per vei med fremdrift; **Skjul avleste** viser bare det som gjenstår.
+- **Last opp Excel** oppdaterer dataene automatisk fra en ny fil med samme kolonner: målerne kjennes igjen på
+  «Punkt Nr.», eiere/adresser oppdateres, nye målere legges til og målere som ikke finnes i filen, fjernes.
+  Avlesninger som er registrert i appen, beholdes når filen gjelder samme periode (samme «Sist.avles.stand»).
+  Alt kan angres.
+- **Eksporter** laster ned en Excel-fil med de samme kolonnene (A–O, med «Ny.avles.stand2» utfylt) pluss
+  «Nytt forbruk», «Avlest dato» og «Merknad». Filen kan lastes opp igjen.
+
 ## For utviklere: bygge `index.html`
 
-Kildekoden ligger i `src/`. `tools/build.py` setter alt sammen til én fil, krypterer dataene fra
-Excel-filen og skriver `index.html`:
+Kildekoden ligger i `src/` (vannmålerappen i `src/vann/`). `tools/build.py` setter alt sammen til én fil,
+krypterer dataene fra Excel-filen og skriver `index.html` eller `vann.html`:
 
 ```bash
 pip install openpyxl cryptography
-python3 tools/build.py --data Data.xlsx          # spør etter passordet
+python3 tools/build.py --data Data.xlsx                 # index.html — spør etter passordet
+python3 tools/build.py vann --data sti/til/VannAPP.xlsm  # vann.html
 ```
 
 | Fil | Innhold |
@@ -65,7 +86,8 @@ python3 tools/build.py --data Data.xlsx          # spør etter passordet
 | `src/login.js` | innlogging og kryptering |
 | `src/navn-kjonn.js` | fornavn → antatt kjønn |
 | `src/xlsx-reader.js`, `src/xlsx-writer.js` | lese og skrive `.xlsx` uten eksterne biblioteker |
-| `tools/build.py` | bygger `index.html` |
+| `src/vann/` | vannmålerappen (`template.html`, `app.js`, `vann.css`) |
+| `tools/build.py` | bygger `index.html` og `vann.html` |
 
 Salt og iterasjoner gjenbrukes fra forrige `index.html`, slik at endringer som er lagret i nettleseren,
 fortsatt kan åpnes etter en ny bygging (så lenge bruker og passord er de samme).

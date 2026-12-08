@@ -10,8 +10,9 @@
 
   const enc = new TextEncoder();
   const dec = new TextDecoder();
-  const SESSION_KEY = 'boligteam.okt';
+  const SESSION_PREFIX = 'boligteam.okt.';
   let aesKey = null;
+  let sessionKey = SESSION_PREFIX; // én innlogging per app (salt er forskjellig for hver fil)
 
   const b64 = {
     to(buf) {
@@ -55,7 +56,7 @@
   // Innloggingen huskes i denne fanen til den lukkes (sessionStorage).
   async function fromSession(p) {
     try {
-      const raw = sessionStorage.getItem(SESSION_KEY);
+      const raw = sessionStorage.getItem(sessionKey);
       if (!raw) return null;
       const key = await crypto.subtle.importKey('raw', b64.from(raw), { name: 'AES-GCM' }, true, ['encrypt', 'decrypt']);
       return { key, text: await decryptWith(key, p) };
@@ -65,7 +66,7 @@
   }
 
   async function remember(key) {
-    try { sessionStorage.setItem(SESSION_KEY, b64.to(await crypto.subtle.exportKey('raw', key))); } catch (e) { /* ingen økt */ }
+    try { sessionStorage.setItem(sessionKey, b64.to(await crypto.subtle.exportKey('raw', key))); } catch (e) { /* ingen økt */ }
   }
 
   function unlock() {
@@ -106,6 +107,7 @@
 
       const p = readPayload();
       if (!p) { showError('Fant ingen data i filen.'); button.disabled = true; return; }
+      sessionKey = SESSION_PREFIX + String(p.salt).slice(0, 16);
       if (!global.crypto || !crypto.subtle) {
         showError('Nettleseren støtter ikke kryptering. Åpne filen i Chrome, Edge, Firefox eller Safari.');
         button.disabled = true;
@@ -141,7 +143,7 @@
   }
 
   function logout() {
-    try { sessionStorage.removeItem(SESSION_KEY); } catch (e) { /* ingenting */ }
+    try { sessionStorage.removeItem(sessionKey); } catch (e) { /* ingenting */ }
     location.reload();
   }
 
