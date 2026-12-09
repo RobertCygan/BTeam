@@ -60,6 +60,10 @@ En egen app i samme stil for avlesning av vannmålere. Den åpnes på samme måt
 - **Blyanten** på hvert kort redigerer alle data (eier, adresse, numre, andeler, avlesninger, merknad).
   Ved ny eier noteres den tidligere eieren automatisk i merknaden.
 - **Etter vei** grupperer målerne per vei med fremdrift; **Skjul avleste** viser bare det som gjenstår.
+- **Tilbake**: «‹ Tilbake» over kortene, «Tilbake til listen» i det åpne kortet, Esc, ✕ i søkefeltet og
+  nettleserens tilbake-knapp (også tilbake-bevegelsen på mobil) går ett steg tilbake; «Vis alle» viser hele listen.
+- Kortet viser Gnr/Bnr/Fnr/Snr (bare tallene), avtalenr. og punktnr. på én linje; det åpne kortet viser alle
+  verdiene i ruter (matrikkel, avtale, punkt, vann/avløp %, adresse og avlesninger) og merknaden nederst.
 - **Last opp Excel** oppdaterer dataene automatisk fra en ny fil med samme kolonner: målerne kjennes igjen på
   «Punkt Nr.», eiere/adresser oppdateres, nye målere legges til og målere som ikke finnes i filen, fjernes.
   Avlesninger som er registrert i appen, beholdes når filen gjelder samme periode (samme «Sist.avles.stand»).

@@ -76,6 +76,9 @@
           <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
           <input type="text" id="search" enterkeyhint="search" autocomplete="off" spellcheck="false"
                  placeholder="Søk: navn, avtalenr., 21/151 …" aria-label="Søk etter målere" aria-describedby="searchHint">
+          <button type="button" class="search-clear" id="searchClear" aria-label="Tøm søket" title="Tøm søket" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
           <label class="vm-scope" title="Hvor skal det søkes?">
             <span class="visually-hidden">Søk i</span>
             <select id="scope" aria-label="Søk i"></select>

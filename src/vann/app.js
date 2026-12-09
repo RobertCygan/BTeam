@@ -30,11 +30,11 @@
   const SHOW_OPTIONS = [
     { id: 'eier',  label: 'Eier' },
     { id: 'adr',   label: 'Adresse' },
-    { id: 'avt',   label: 'Avtalenr.' },
     { id: 'key',   label: 'Gnr/Bnr/Fnr/Snr' },
+    { id: 'avt',   label: 'Avtalenr.' },
     { id: 'punkt', label: 'Punktnr.' },
   ];
-  const DEFAULT_SHOW = ['eier', 'adr', 'avt', 'key'];
+  const DEFAULT_SHOW = ['eier', 'adr', 'key', 'avt', 'punkt'];
 
   // «Søk i»: hvor søket leter. Tallfeltene søkes nøyaktig.
   const SEARCH_IN = [
@@ -100,7 +100,7 @@
     subtitle: $('subtitle'), source: $('source'),
     fileInput: $('fileInput'), importBtn: $('importBtn'), exportBtn: $('exportBtn'),
     moreBtn: $('moreBtn'), moreMenu: $('moreMenu'), resetCmd: $('resetCmd'), logoutCmd: $('logoutCmd'),
-    search: $('search'), scope: $('scope'), searchHint: $('searchHint'),
+    search: $('search'), scope: $('scope'), searchHint: $('searchHint'), searchClear: $('searchClear'),
     showBtn: $('showBtn'), showValue: $('showValue'), showMenu: $('showMenu'),
     sort: $('sort'), hideDone: $('hideDone'), count: $('count'),
     overview: $('overview'), panel: $('panel'), viewAlle: $('viewAlle'), viewVei: $('viewVei'),
@@ -711,17 +711,20 @@
 
   function idChips(rec) {
     const box = el('span', 'vm-ids');
-    const add = (key, label, value) => {
+    const add = (key, label, value, title) => {
       if (isBlank(value)) return;
       const chip = el('span', 'vm-id');
-      chip.append(el('span', 'vm-id-label', label), hl(String(value), 'vm-id-val', key, rec));
+      chip.title = title;
+      if (label) chip.append(el('span', 'vm-id-label', label));
+      chip.append(hl(String(value), 'vm-id-val', key, rec));
       box.append(chip);
     };
+    // Rekkefølge: Gnr/Bnr/Fnr/Snr (bare tallene), avtalenr., punktnr. — på én linje.
     for (const o of SHOW_OPTIONS) {
       if (!state.show.includes(o.id)) continue;
-      if (o.id === 'avt') add('avt', 'Avtale', rec.v.avt);
-      if (o.id === 'key') add('key', 'G/B/F/S', rec.keyText);
-      if (o.id === 'punkt') add('punkt', 'Punkt', rec.v.punkt);
+      if (o.id === 'key') add('key', '', rec.keyText, 'Gnr/Bnr/Fnr/Snr');
+      if (o.id === 'avt') add('avt', 'Avt.nr.', rec.v.avt, 'Avtalenr.');
+      if (o.id === 'punkt') add('punkt', 'Pkt.', rec.v.punkt, 'Punktnr.');
     }
     return box.childNodes.length ? box : null;
   }
@@ -942,9 +945,31 @@
     return btn;
   }
 
+  // Én rute med etikett og verdi (som «Avtalenr.»). Uten etikett vises bare verdien.
+  function infoBox(rec, { label, title, value, key, copy, cls }) {
+    const box = el('div', 'keynum vm-box' + (cls ? ' ' + cls : ''));
+    if (title) box.title = title;
+    box.append(el('span', 'keynum-label', label || '\u00a0'));
+    const row = el('div', 'keynum-row');
+    if (isBlank(value) || value === '—') {
+      row.append(el('span', 'keynum-val is-missing', '—'));
+    } else {
+      row.append(key ? hl(String(value), 'keynum-val', key, rec) : el('span', 'keynum-val', String(value)));
+      if (copy) row.append(copyButton(String(value), title || label));
+    }
+    box.append(row);
+    return box;
+  }
+
   function buildDetail(rec) {
     const d = el('div', 'detail');
     d.setAttribute('role', 'region');
+
+    const back = el('button', 'detail-back');
+    back.type = 'button';
+    back.append(iconSvg('back'), el('span', null, 'Tilbake til listen'));
+    back.addEventListener('click', goBack);
+    d.append(back);
 
     const head = el('div', 'detail-head');
     const mono = el('div', 'monogram', initials(rec.eierText) || '—');
@@ -954,9 +979,6 @@
     h2.tabIndex = -1;
     h2.append(rec.eierText ? hl(rec.eierText, null, 'eier', rec) : 'Uten eier');
     titles.append(h2);
-    const sub = el('p', 'detail-sub');
-    sub.append(rec.adrText ? hl(rec.adrText, null, 'adr', rec) : el('span', 'muted', 'Uten adresse'));
-    titles.append(sub);
     const actions = el('div', 'detail-actions');
     const close = el('button', 'close');
     close.type = 'button';
@@ -982,56 +1004,32 @@
 
     d.append(buildEntry(rec, true));
 
-    const keys = el('div', 'keynums');
-    for (const [k, label, val] of [['avt', 'Avtalenr.', rec.v.avt], ['key', 'Gnr/Bnr/Fnr/Snr', rec.keyText], ['punkt', 'Punktnr.', rec.v.punkt]]) {
-      const box = el('div', 'keynum');
-      box.append(el('span', 'keynum-label', label));
-      const row = el('div', 'keynum-row');
-      if (!isBlank(val)) {
-        row.append(hl(String(val), 'keynum-val', k, rec), copyButton(String(val), label));
-      } else {
-        row.append(el('span', 'keynum-val is-missing', '—'));
-      }
-      box.append(row);
-      keys.append(box);
-    }
-    d.append(keys);
+    // Linje 1: Gnr/Bnr/Fnr/Snr, avtalenr., punktnr., vann %, avløp %
+    const row1 = el('div', 'vm-boxes vm-boxes-5');
+    row1.append(
+      infoBox(rec, { title: 'Gnr/Bnr/Fnr/Snr', value: rec.keyText, key: 'key', copy: true }),
+      infoBox(rec, { label: 'Avtalenr.', value: rec.v.avt, key: 'avt', copy: true }),
+      infoBox(rec, { label: 'Punktnr.', value: rec.v.punkt, key: 'punkt', copy: true }),
+      infoBox(rec, { label: 'Vann %', value: fmtNum(rec.v.vann) }),
+      infoBox(rec, { label: 'Avløp %', value: fmtNum(rec.v.avlop) }));
+    d.append(row1);
 
-    const SECTIONS = [
-      { title: 'Måler', rows: [['Måleradresse', rec.adrText || '—'], ['Husnr.', rec.house || '—'], ['Punktnr.', fmtNum(rec.v.punkt)]] },
-      { title: 'Matrikkel', rows: MATR.map((k) => [FIELD[k].label, fmtNum(rec.v[k])]) },
-      { title: 'Andeler', rows: [['Vann %', fmtNum(rec.v.vann)], ['Avløp %', fmtNum(rec.v.avlop)]] },
-      { title: 'Avlesning', rows: [
-        ['Forrige stand', fmtNum(rec.v.sist)], ['Forrige forbruk', fmtNum(rec.v.forbruk)],
-        ['Ny stand', fmtNum(rec.v.ny)], ['Nytt forbruk', fmtDiff(rec.nytt)],
-        ['Avlest', rec.avlest ? formatStamp(rec.avlest) : '—'],
-      ] },
-    ];
-    const grid = el('div', 'sections');
-    for (const s of SECTIONS) {
-      const sec = el('section', 'section');
-      sec.append(el('h3', null, s.title));
-      const dl = el('dl');
-      for (const [label, value] of s.rows) {
-        const item = el('div', 'field');
-        const dd = el('dd', value === '—' ? 'is-missing' : null, value);
-        item.append(el('dt', null, label), dd);
-        dl.append(item);
-      }
-      sec.append(dl);
-      grid.append(sec);
-    }
-    const noteSec = el('section', 'section');
-    noteSec.append(el('h3', null, 'Merknad'));
-    if (rec.merknad) {
-      const c = el('p', 'cell-comment');
-      c.append(iconSvg('note'), hl(rec.merknad, 'cell-comment-text', 'merknad', rec));
-      noteSec.append(c);
-    } else {
-      noteSec.append(el('p', 'is-missing', '—'));
-    }
-    grid.append(noteSec);
-    d.append(grid);
+    // Linje 2: måleradresse og avlesningene
+    const row2 = el('div', 'vm-boxes vm-boxes-6');
+    row2.append(
+      infoBox(rec, { label: 'Måleradresse', value: rec.adrText, key: 'adr', cls: 'is-text' }),
+      infoBox(rec, { label: 'Forrige stand', value: fmtNum(rec.v.sist) }),
+      infoBox(rec, { label: 'Forrige forbruk', value: fmtNum(rec.v.forbruk) }),
+      infoBox(rec, { label: 'Ny stand', value: fmtNum(rec.v.ny), cls: rec.done ? 'is-new' : '' }),
+      infoBox(rec, { label: 'Nytt forbruk', value: isNum(rec.nytt) ? fmtDiff(rec.nytt) : '—' }),
+      infoBox(rec, { label: 'Avlest', value: rec.avlest ? formatStamp(rec.avlest) : '—', cls: 'is-text' }));
+    d.append(row2);
+
+    // Nederst: merknad
+    const note = el('div', 'keynum vm-box vm-note');
+    note.append(el('span', 'keynum-label', 'Merknad'));
+    note.append(rec.merknad ? hl(rec.merknad, 'vm-note-text', 'merknad', rec) : el('span', 'vm-note-text is-missing', 'Ingen merknad'));
+    d.append(note);
 
     const foot = el('div', 'detail-foot');
     foot.append(el('span', null, rec.changed ? 'Sist endret ' + formatStamp(rec.changed) : 'Ikke endret i appen'));
@@ -1139,16 +1137,19 @@
       state.street = key;
       state.openId = null;
       render();
+      navPush();
     }).then(() => {
       if (els.panel.getBoundingClientRect().top < 0) els.panel.scrollIntoView({ block: 'start', behavior: 'smooth' });
     });
   }
 
   function leaveStreet() {
+    if (canPop((s) => s.street != null && s.open == null)) { history.back(); return; }
     withTransition(() => {
       state.street = null;
       state.openId = null;
       render();
+      navReplace();
     });
   }
 
@@ -1160,7 +1161,75 @@
       state.openId = null;
       savePref('view', view);
       render();
+      navReplace();
     });
+  }
+
+  /* ---------- Navigasjon tilbake ----------
+   * Hvert nivå (søk, åpent kort, en vei) får en oppføring i nettleserens historikk, så både
+   * «Tilbake»-knappene, Esc, nettleserens tilbake-knapp og tilbake-bevegelsen på mobil går ett steg tilbake.
+   */
+  let navIdx = 0;
+  const navState = () => ({ vm: 1, idx: navIdx, q: state.query, scope: state.scope, open: state.openId, street: state.street, view: state.view });
+  function navPush() { navIdx++; try { history.pushState(navState(), ''); } catch (e) { navIdx--; } }
+  function navReplace() { try { history.replaceState(navState(), ''); } catch (e) { /* ingen historikk */ } }
+  const canPop = (pred) => navIdx > 0 && history.state && history.state.vm === 1 && pred(history.state);
+
+  window.addEventListener('popstate', (e) => {
+    const s = e.state;
+    if (!s || s.vm !== 1) return;
+    const wasOpen = state.openId;
+    navIdx = s.idx || 0;
+    withTransition(() => {
+      state.query = s.q || '';
+      els.search.value = state.query;
+      if (s.scope && SEARCH_IN.some((x) => x.id === s.scope)) { state.scope = s.scope; els.scope.value = s.scope; }
+      state.view = s.view === 'vei' ? 'vei' : 'alle';
+      state.street = s.street != null ? s.street : null;
+      state.openId = s.open != null && byUid(s.open) ? s.open : null;
+      state.editingUid = null;
+      state.confirm = null;
+      render();
+    }, [wasOpen, s.open]).then(() => {
+      const target = state.openId != null ? state.openId : wasOpen;
+      if (target != null) scrollToUid(target);
+    });
+  });
+
+  // Ett steg tilbake uten historikk (f.eks. når siden er åpnet på nytt).
+  function stepBack() {
+    if (state.openId != null) { toggle(state.openId); return true; }
+    if (state.query.trim()) { clearSearch(); return true; }
+    if (state.view === 'vei' && state.street != null) { leaveStreet(); return true; }
+    if (state.filters.size) { state.filters.clear(); render(); return true; }
+    return false;
+  }
+
+  function goBack() {
+    if (navIdx > 0) { history.back(); return true; }
+    return stepBack();
+  }
+
+  // «Vis alle»: tilbake til hele listen.
+  function showAll() {
+    state.filters.clear();
+    if (navIdx > 0) { history.go(-navIdx); return; }
+    withTransition(() => {
+      state.query = '';
+      els.search.value = '';
+      state.openId = null;
+      state.street = null;
+      render();
+      navReplace();
+    });
+  }
+
+  function clearSearch() {
+    state.query = '';
+    els.search.value = '';
+    state.confirm = null;
+    render();
+    navReplace();
   }
 
   /* ---------- Panel: status og kontroll ---------- */
@@ -1207,22 +1276,42 @@
     els.overview.append(g1, g2);
   }
 
-  function renderPanel(scope) {
+  function renderPanel(scope, shown) {
     els.panel.hidden = false;
     els.viewAlle.setAttribute('aria-pressed', String(state.view === 'alle'));
     els.viewVei.setAttribute('aria-pressed', String(state.view === 'vei'));
     els.crumbs.replaceChildren();
     const inStreet = state.view === 'vei' && state.street != null;
-    els.crumbs.hidden = !inStreet;
+    const query = state.query.trim();
+    const active = inStreet || !!query || state.filters.size > 0;
+    els.crumbs.hidden = !active;
+    els.searchClear.hidden = !els.search.value;
+    if (!active) return;
+
+    const back = el('button', 'crumb-back');
+    back.type = 'button';
+    back.title = 'Tilbake (Esc)';
+    back.append(iconSvg('back'), el('span', null, 'Tilbake'));
+    back.addEventListener('click', goBack);
+    els.crumbs.append(back, el('span', 'crumb-sep', '/'));
+
     if (inStreet) {
-      const back = el('button', 'crumb-back');
-      back.type = 'button';
-      back.append(iconSvg('back'), el('span', null, 'Alle veier'));
-      back.addEventListener('click', leaveStreet);
       const any = state.records.find((r) => r.streetKey === state.street);
-      els.crumbs.append(back, el('span', 'crumb-sep', '/'), el('span', 'crumb-cur', any ? any.street : ''),
-        el('span', 'crumb-n', '(ant. ' + scope.length + ' ' + plural(scope.length, 'måler', 'målere') + ')'));
+      els.crumbs.append(el('span', 'crumb-cur', any ? any.street : ''));
     }
+    if (query) {
+      const q = el('span', 'crumb-cur crumb-query');
+      q.append(el('span', 'crumb-dim', 'Søk: '), '«' + query + '»');
+      els.crumbs.append(q);
+    }
+    if (state.filters.size && !query && !inStreet) els.crumbs.append(el('span', 'crumb-cur', 'Filter'));
+    els.crumbs.append(el('span', 'crumb-n', '(ant. ' + shown + ' ' + plural(shown, 'treff', 'treff') + ')'));
+
+    const all = el('button', 'crumb-reset');
+    all.type = 'button';
+    all.append(iconSvg('close'), el('span', null, 'Vis alle'));
+    all.addEventListener('click', showAll);
+    els.crumbs.append(all);
   }
 
   /* ---------- Tegning ---------- */
@@ -1235,7 +1324,6 @@
     const scope = scopeRecords();
     const list = scope.filter(passesFilters).filter((r) => !state.hideDone || !r.done || r.uid === state.openId);
     renderOverview(scope);
-    renderPanel(scope);
 
     const frag = document.createDocumentFragment();
     const streetList = state.view === 'vei' && state.street == null;
@@ -1250,6 +1338,7 @@
     }
     els.grid.replaceChildren(frag);
     els.grid.classList.toggle('streets', streetList);
+    renderPanel(scope, streetList ? list.length : shown);
 
     const total = state.records.length;
     const active = !!(state.matcher || state.filters.size || state.street != null || state.hideDone);
@@ -1310,10 +1399,13 @@
 
   function toggle(uid) {
     const opening = state.openId !== uid;
+    if (!opening && canPop((s) => s.open === uid)) { history.back(); return; }
     const prev = state.openId;
+    if (opening && prev == null) navPush();
     withTransition(() => {
       state.openId = opening ? uid : null;
       for (const pid of [prev, uid]) if (pid != null) replaceTile(pid);
+      navReplace();
     }, [prev, uid]).then(() => {
       const li = els.grid.querySelector('.tile[data-uid="' + uid + '"]');
       if (!li) return;
@@ -1599,9 +1691,12 @@
   /* ---------- Hendelser ---------- */
 
   function onSearch() {
+    const before = state.query.trim();
     state.query = els.search.value;
     state.confirm = null;
     render();
+    if (!before && state.query.trim()) navPush();
+    else navReplace();
   }
 
   els.search.addEventListener('input', onSearch);
@@ -1628,6 +1723,11 @@
     const ph = { alle: 'Søk: navn, avtalenr., 21/151 …', eier: 'Søk på eier (navn) …', key: 'Gnr/Bnr/Fnr/Snr, f.eks. 21/151', adr: 'Søk på adresse …' };
     els.search.placeholder = ph[state.scope] || 'Skriv ' + SEARCH_IN.find((s) => s.id === state.scope).label.toLowerCase() + ' …';
     onSearch();
+    els.search.focus();
+  });
+
+  els.searchClear.addEventListener('click', () => {
+    clearSearch();
     els.search.focus();
   });
 
@@ -1706,9 +1806,7 @@
     if (e.key === 'Escape') {
       if (!els.showMenu.hidden) { setMenu(false); els.showBtn.focus(); return; }
       if (!els.moreMenu.hidden) { setMoreMenu(false); els.moreBtn.focus(); return; }
-      if (state.openId != null) { toggle(state.openId); return; }
-      if (document.activeElement === els.search && els.search.value) { els.search.value = ''; onSearch(); return; }
-      if (state.view === 'vei' && state.street != null) leaveStreet();
+      goBack();
       return;
     }
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
@@ -1749,7 +1847,10 @@
   BoligAuth.unlock().then((data) => {
     EMBEDDED = data;
     return init();
-  }).then(updateSource);
+  }).then(() => {
+    updateSource();
+    navReplace();
+  });
 
   // For testing og feilsøking.
   window.__vann = { snapshot: () => JSON.parse(snapshot()), recordsFromSheet };

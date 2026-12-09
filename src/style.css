@@ -1915,7 +1915,8 @@ body.is-dragging .drop-overlay { display: grid; }
   .grid.streets { --tile-min: 100%; }
   .edit-btn { top: 9px; right: 9px; width: 28px; height: 28px; }
   .tile:not(.is-open):not(.street-tile) .face-top { margin-right: 32px; }
-  .detail-actions .edit-text span { display: none; }
+  .detail-actions .edit-text > span:not(.icon) { display: none; }
+  .detail-actions .edit-text { width: 40px; padding: 0; justify-content: center; }
   .editor { width: 100vw; max-width: 100vw; max-height: 100dvh; height: 100dvh; border-radius: 0; border: 0; }
   .editor form { max-height: 100dvh; }
   .editor-head, .editor-body, .editor-foot { padding-left: 16px; padding-right: 16px; }
