@@ -3,14 +3,14 @@
 Bygger appene som én selvstendig HTML-fil hver, med alt innebygd (stiler, skript, logo og data):
 
     bolig  →  index.html   (leietakere, data fra Data.xlsx)
-    vann   →  vann.html    (vannmålere, data fra VannAPP.xlsm)
+    vann   →  vann.html    (vannmålerstand, data fra DATA.xlsm)
 
 Dataene hentes fra Excel-filen og krypteres (AES-256-GCM, nøkkel fra PBKDF2-SHA256 av
 brukernavn og passord). Passordet lagres ikke noe sted; det oppgis når filen bygges:
 
     BOLIG_PASSORD='...' python3 tools/build.py                       # bolig (spør etter passord uten variabelen)
     python3 tools/build.py bolig --data sti/til/Data.xlsx --bruker BoligTeam
-    python3 tools/build.py vann --data sti/til/VannAPP.xlsm
+    python3 tools/build.py vann --data sti/til/DATA.xlsm
 
 Krever: pip install openpyxl cryptography
 Salt og antall iterasjoner gjenbrukes fra en eksisterende index.html, slik at endringer som er lagret
@@ -123,15 +123,21 @@ def logo(n):
     )
 
 
-VANN_KEYS = ['avt', 'punkt', 'gnr', 'bnr', 'fnr', 'snr', 'key', 'adr', 'hus', 'vann', 'avlop', 'eier',
-             'sist', 'forbruk', 'ny']
+# Vannmålere: kolonnene A–T (+ Merknad). Samme tolkning som recordsFromSheet i src/vann/app.js.
+VANN_FIELDS = ['avt', 'punkt', 'gnr', 'bnr', 'fnr', 'snr', 'key', 'adr', 'hus', 'vann', 'avlop', 'eier',
+               'mobil', 'kilde', 'forbruk', 'sist', 'ny', 'saldo']
+VANN_COLUMNS = ['avt', 'punkt', 'gnr', 'bnr', 'fnr', 'snr', 'key', 'adr', 'hus', 'vann', 'avlop', 'eier',
+                'mobil', 'kilde', 'forbruk', 'sist', 'ny', 'nytt', 'saldo', 'avlest', 'merknad']
 VANN_HEADERS = {
-    'avt': ['avtlnr', 'avtalenr', 'avtalenr.'], 'punkt': ['punktnr.', 'punktnr'], 'gnr': ['gnr'], 'bnr': ['bnr'],
-    'fnr': ['fnr'], 'snr': ['snr'], 'key': ['key'], 'adr': ['måleradresse'], 'hus': ['husnr.', 'husnr'],
+    'avt': ['avtalenr.', 'avtalenr', 'avtlnr'], 'punkt': ['punktnr.', 'punktnr'], 'gnr': ['gnr'], 'bnr': ['bnr'],
+    'fnr': ['fnr'], 'snr': ['snr'], 'key': ['g/b/f/s', 'key'], 'adr': ['måleradresse'], 'hus': ['husnr.', 'husnr'],
     'vann': ['vann%'], 'avlop': ['%avløp', 'avløp%'], 'eier': ['eiernavn', 'eier'],
-    'sist': ['sist.avles.stand'], 'forbruk': ['sist.forbruk'], 'ny': ['ny.avles.stand2', 'ny.avles.stand'],
+    'mobil': ['mobil.nr.', 'mobilnr.', 'mobilnr', 'mobil'], 'kilde': ['kilde.', 'kilde'],
+    'forbruk': ['forrigeforbruk', 'sist.forbruk'], 'sist': ['forrigestand', 'sist.avles.stand'],
+    'ny': ['nystand', 'ny.avles.stand2', 'ny.avles.stand'], 'nytt': ['nyttforbruk'], 'saldo': ['saldo'],
+    'avlest': ['avlest', 'avlestdato'], 'merknad': ['merknad'],
 }
-VANN_NUMERIC = {'avt', 'punkt', 'gnr', 'bnr', 'fnr', 'snr', 'hus', 'vann', 'avlop', 'sist', 'forbruk', 'ny'}
+VANN_NUMERIC = {'avt', 'punkt', 'gnr', 'bnr', 'fnr', 'snr', 'hus', 'vann', 'avlop', 'forbruk', 'sist', 'ny', 'saldo'}
 
 
 def read_vann(path):
@@ -140,19 +146,21 @@ def read_vann(path):
     ws = wb.worksheets[0]
     rows = list(ws.iter_rows(values_only=True))
     hkey = lambda v: re.sub(r'\s+', '', v.lower()) if isinstance(v, str) else ''
-    hdr = next(i for i, r in enumerate(rows[:30]) if any(hkey(v) in ('eiernavn', 'avtlnr') for v in r))
+    hdr = next(i for i, r in enumerate(rows[:30])
+               if any(hkey(v) == 'eiernavn' for v in r) and any(hkey(v) in VANN_HEADERS['avt'] for v in r))
     header = rows[hdr]
-    cols, headers = {}, []
-    for i, k in enumerate(VANN_KEYS):
-        idx = next((j for j, v in enumerate(header) if hkey(v) in VANN_HEADERS[k]), i)
+    cols, headers = {}, {}
+    for i, k in enumerate(VANN_COLUMNS):
+        idx = next((j for j, v in enumerate(header) if hkey(v) in VANN_HEADERS[k]), -1 if k == 'merknad' else i)
         cols[k] = idx
-        headers.append(header[idx] if isinstance(header[idx], str) and header[idx].strip() else k)
-    note_col = next((j for j, v in enumerate(header) if hkey(v) == 'merknad'), None)
+        if 0 <= idx < len(header) and isinstance(header[idx], str) and header[idx].strip():
+            headers[k] = header[idx]
+    cell = lambda r, k: r[cols[k]] if 0 <= cols[k] < len(r) else None
     records = []
     for r in rows[hdr + 1:]:
         values = {}
-        for k in VANN_KEYS:
-            v = r[cols[k]] if cols[k] < len(r) else None
+        for k in VANN_FIELDS:
+            v = cell(r, k)
             if isinstance(v, (datetime.datetime, datetime.date)):
                 v = None
             if isinstance(v, str):
@@ -166,34 +174,47 @@ def read_vann(path):
             values[k] = v
         if all(v is None for v in values.values()):
             continue
-        note = r[note_col] if note_col is not None and note_col < len(r) else None
-        records.append({'uid': len(records) + 1, 'values': values, 'avlest': None,
+        d = cell(r, 'avlest')
+        avlest = d.date().isoformat() if isinstance(d, datetime.datetime) else d.isoformat() if isinstance(d, datetime.date) else None
+        note = cell(r, 'merknad')
+        records.append({'uid': len(records) + 1, 'values': values,
+                        'avlest': avlest if isinstance(values['ny'], (int, float)) else None,
                         'merknad': str(note).strip() if note not in (None, '') else '', 'changed': None})
+    base_id = hashlib.sha256(json.dumps(records, ensure_ascii=False, sort_keys=True).encode('utf-8')).hexdigest()[:16]
     return {'version': 1,
-            'meta': {'sheetName': ws.title, 'source': Path(path).name, 'headers': headers},
+            'meta': {'sheetName': ws.title, 'source': Path(path).name, 'headers': headers, 'baseId': base_id},
             'records': records}
 
 
 def logo_vann(n):
     g = f'vm-g{n}'
     return (
-        '<svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Vannmålere">'
+        '<svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Vannmålerstand">'
         f'<defs><linearGradient id="{g}" x1="0" y1="0" x2="1" y2="1">'
         '<stop offset="0" stop-color="#2a8bad"/><stop offset="1" stop-color="#0f4d63"/></linearGradient></defs>'
         f'<rect width="48" height="48" rx="13" fill="url(#{g})"/>'
         # fjellene i Steigen
-        '<path d="M3 33 14 19l6 7 9-12 16 19z" fill="#7cc5de" opacity=".5"/>'
-        '<path d="M29 14l2.5 3-1.9-.8-1.6 1.1-1.5.1z" fill="#fff" opacity=".85"/>'
-        # vanndråpe med målerskive
-        '<path d="M24 12.5s-9.5 10.1-9.5 16.4a9.5 9.5 0 0 0 19 0c0-6.3-9.5-16.4-9.5-16.4z" fill="#fff"/>'
-        '<circle cx="24" cy="29.4" r="5.4" fill="none" stroke="#175a72" stroke-width="1.7"/>'
-        '<path d="M20.6 29.4h1.2M26.2 29.4h1.2M24 26v1.1" stroke="#175a72" stroke-width="1.3" stroke-linecap="round"/>'
-        '<path d="M24 29.4l2.9-2.7" stroke="#e0242f" stroke-width="1.8" stroke-linecap="round"/>'
-        '<circle cx="24" cy="29.4" r="1.1" fill="#175a72"/>'
-        '<circle cx="21.6" cy="33.3" r="1" fill="#16803f"/><circle cx="26.4" cy="33.3" r="1" fill="#d92332"/>'
+        '<path d="M3 30 12 19.5l4.5 5.2 7.5-9.7 21 15z" fill="#7cc5de" opacity=".3"/>'
+        # røret og kranen
+        '<rect x="2.5" y="25.4" width="33" height="6.6" rx="2.2" fill="#cfe8f1"/>'
+        '<rect x="2.3" y="24.4" width="2.8" height="8.6" rx="1.1" fill="#cfe8f1"/>'
+        '<path d="M31 24.2h7a5.6 5.6 0 0 1 5.6 5.6v5h-5.6v-3.9a1.2 1.2 0 0 0-1.2-1.2H31z" fill="#fff"/>'
+        '<path d="M35.3 24.2v-4M31.9 19.9h6.8" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>'
+        '<path d="M40.8 37.2s-2 2.3-2 3.6a2 2 0 0 0 4 0c0-1.3-2-3.6-2-3.6z" fill="#8fd8f0"/>'
+        # stor målerskive med telleverk
+        '<circle cx="18.4" cy="23.6" r="13.2" fill="#fff"/>'
+        '<circle cx="18.4" cy="23.6" r="10.8" fill="none" stroke="#175a72" stroke-width="1.7"/>'
+        '<path d="M10.4 23.6h2M24.4 23.6h2M18.4 15.6v2M12.7 17.9l1.4 1.4M24.1 17.9l-1.4 1.4M12.7 29.3l1.4-1.4" '
+        'stroke="#175a72" stroke-width="1.5" stroke-linecap="round"/>'
+        '<rect x="13.6" y="26.3" width="9.6" height="4.2" rx="1.1" fill="#175a72"/>'
+        '<rect x="14.6" y="27.2" width="1.6" height="2.4" rx=".4" fill="#fff"/>'
+        '<rect x="16.9" y="27.2" width="1.6" height="2.4" rx=".4" fill="#fff"/>'
+        '<rect x="19.2" y="27.2" width="1.6" height="2.4" rx=".4" fill="#fff"/>'
+        '<rect x="21.5" y="27.2" width="1.6" height="2.4" rx=".4" fill="#e0242f"/>'
+        '<path d="M18.4 23.6l5.1-5.2" stroke="#e0242f" stroke-width="2.3" stroke-linecap="round"/>'
+        '<circle cx="18.4" cy="23.6" r="1.9" fill="#175a72"/>'
         # havet
-        '<path d="M5 43.2q4-2.2 8 0t8 0 8 0 8 0 6 0" fill="none" stroke="#a9dcee" stroke-width="1.6" '
-        'stroke-linecap="round"/>'
+        '<path d="M5 44q4-2.2 8 0t8 0 8 0 8 0 6 0" fill="none" stroke="#a9dcee" stroke-width="1.6" stroke-linecap="round"/>'
         '</svg>'
     )
 
@@ -216,9 +237,9 @@ TARGETS = {
         'scripts': ['theme.js', 'xlsx-reader.js', 'xlsx-writer.js', 'login.js', 'vann/app.js'],
         'reader': read_vann,
         'logo': logo_vann,
-        'data': ROOT / 'VannAPP.xlsm',
+        'data': ROOT / 'DATA.xlsm',
         'out': ROOT / 'vann.html',
-        'title': 'Vannmålere – Bolig Team Steigen',
+        'title': 'Vannmålerstand',
         'unit': 'målere',
     },
 }
@@ -287,6 +308,9 @@ def main():
         return t['logo'](n)
 
     html = re.sub(r'<!-- @LOGO -->', next_logo, html)
+    if '@FAVICON@' in html:
+        from urllib.parse import quote
+        html = html.replace('@FAVICON@', 'data:image/svg+xml,' + quote(t['logo']('fav'), safe=" =:/'#(),.-"))
     html = html.replace('<!-- @STYLE -->', '<style>\n' + css + '</style>')
     html = html.replace('<!-- @PAYLOAD -->',
                         '<script type="application/json" id="payload">' + json.dumps(payload) + '</script>')

@@ -47,29 +47,33 @@ Filen kan kopieres eller sendes og åpnes i Chrome, Edge, Firefox eller Safari p
 - **⋯ → Last inn Excel-fil** erstatter dataene i appen med en Excel-fil.
 - **⋯ → Tilbakestill til innebygde data** forkaster endringene i nettleseren.
 
-## Vannmålere — `vann.html`
+## Vannmålerstand — `vann.html`
 
 En egen app i samme stil for avlesning av vannmålere. Den åpnes på samme måte (én fil, innlogging, kryptert).
+Excel-filen (f.eks. `DATA.xlsm`) har faste kolonner A–T: Avtalenr., Punktnr., Gnr, Bnr, Fnr, Snr, G/B/F/S,
+Måleradresse, Hus Nr., vann%, % avløp, Eier navn, Mobil.nr., Kilde., Forrige forbruk, Forrige stand, Ny stand,
+Nytt forbruk, Saldo, Avlest.
 
-- **Søk** etter eier (navn), avtalenr. (AvtLnr), Gnr, Bnr, Fnr, Snr eller Gnr/Bnr/Fnr/Snr samlet (f.eks. `21/151`).
+- **Søk** etter eier (navn), mobilnr., avtalenr., Gnr, Bnr, Fnr, Snr eller Gnr/Bnr/Fnr/Snr samlet (f.eks. `21/151`).
   Velg feltet i «Søk i» for nøyaktig søk; «Alle felt» søker overalt.
 - **Ny målerstand** skrives rett på kortet og godkjennes med ✓ eller Enter. Kortet blir **grønt** når standen er
-  registrert; kort uten ny stand er **røde**. Rask arbeidsflyt: søk → Enter → skriv stand → Enter → neste søk.
-- **Kontroll**: stand lavere enn forrige eller uvanlig høyt forbruk må bekreftes med ✓ en gang til, og vises
-  under «Kontroll» (også «Uendret» = null forbruk).
-- **Blyanten** på hvert kort redigerer alle data (eier, adresse, numre, andeler, avlesninger, merknad).
-  Ved ny eier noteres den tidligere eieren automatisk i merknaden.
+  registrert; **uavleste** kort er **røde**. Rask arbeidsflyt: søk → Enter → skriv stand → Enter → neste søk.
+- **Kontroll**: negativt forbruk (lavere enn forrige stand) eller uvanlig høyt forbruk må bekreftes med ✓ en gang
+  til, og vises under «Kontroll» (også «Uendret» = null forbruk).
+- **Det åpne kortet** viser eier, måleradresse og mobilnr. (klikkbart) på én linje, deretter rutene
+  Gnr/Bnr/Fnr/Snr, avtalenr., punktnr., vann %, avløp % og forrige stand, forrige forbruk, ny stand,
+  nytt forbruk, saldo, avlest (med kilde), og merknaden nederst.
+- **Blyanten** på hvert kort redigerer alle data (eier, mobilnr., adresse, numre, andeler, avlesninger, saldo,
+  kilde, merknad). Ved ny eier noteres den tidligere eieren automatisk i merknaden.
 - **Etter vei** grupperer målerne per vei med fremdrift; **Skjul avleste** viser bare det som gjenstår.
 - **Tilbake**: «‹ Tilbake» over kortene, «Tilbake til listen» i det åpne kortet, Esc, ✕ i søkefeltet og
   nettleserens tilbake-knapp (også tilbake-bevegelsen på mobil) går ett steg tilbake; «Vis alle» viser hele listen.
-- Kortet viser Gnr/Bnr/Fnr/Snr (bare tallene), avtalenr. og punktnr. på én linje; det åpne kortet viser alle
-  verdiene i ruter (matrikkel, avtale, punkt, vann/avløp %, adresse og avlesninger) og merknaden nederst.
 - **Last opp Excel** oppdaterer dataene automatisk fra en ny fil med samme kolonner: målerne kjennes igjen på
-  «Punkt Nr.», eiere/adresser oppdateres, nye målere legges til og målere som ikke finnes i filen, fjernes.
-  Avlesninger som er registrert i appen, beholdes når filen gjelder samme periode (samme «Sist.avles.stand»).
-  Alt kan angres.
-- **Eksporter** laster ned en Excel-fil med de samme kolonnene (A–O, med «Ny.avles.stand2» utfylt) pluss
-  «Nytt forbruk», «Avlest dato» og «Merknad». Filen kan lastes opp igjen.
+  punktnr., eiere/adresser oppdateres, nye målere legges til og målere som ikke finnes i filen, fjernes.
+  Avlesninger som er registrert i appen, beholdes når filen gjelder samme periode (samme «Forrige stand»).
+  Alt kan angres. Når `vann.html` bygges med en ny liste, oppdateres de lagrede dataene på samme måte ved åpning.
+- **Eksporter** laster ned en Excel-fil med kolonnene A–T (Nytt forbruk og Avlest fylles ut) pluss «Merknad».
+  Filen kan lastes opp igjen.
 
 ## For utviklere: bygge `index.html`
 
@@ -79,7 +83,7 @@ krypterer dataene fra Excel-filen og skriver `index.html` eller `vann.html`:
 ```bash
 pip install openpyxl cryptography
 python3 tools/build.py --data Data.xlsx                 # index.html — spør etter passordet
-python3 tools/build.py vann --data sti/til/VannAPP.xlsm  # vann.html
+python3 tools/build.py vann --data sti/til/DATA.xlsm      # vann.html
 ```
 
 | Fil | Innhold |

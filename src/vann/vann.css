@@ -22,16 +22,18 @@
   --vm-ok: #7fdca3;
 }
 
-/* ---------- Topptekst ---------- */
+/* ---------- Status i «⋯»-menyen ---------- */
 
-.eyebrow {
-  margin: 0 0 2px;
-  color: var(--accent);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: .08em;
-  text-transform: uppercase;
+.menu-status {
+  margin: 4px 10px 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.4;
 }
+
+.menu-status:empty { display: none; }
 
 /* ---------- Søk med «Søk i» ---------- */
 
@@ -343,6 +345,41 @@
 .alert-missing { background: var(--vm-red); color: #ffffff; }
 .alert-done { background: var(--vm-green); color: #ffffff; }
 
+/* Navn · måleradresse · mobilnr. på én linje i det utvidede kortet */
+.vm-headline {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 32px;
+  min-width: 0;
+}
+
+.vm-headline .detail-name { margin: 0; }
+
+.vm-hl-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 17px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.vm-hl-item .icon { color: var(--accent); }
+.vm-hl-item .icon svg { width: 19px; height: 19px; }
+.vm-hl-item .is-missing { color: var(--muted); font-weight: 500; }
+
+a.vm-tel { color: var(--accent); text-decoration: none; font-variant-numeric: tabular-nums; }
+a.vm-tel:hover { text-decoration: underline; }
+
+.vm-tile .detail-head { align-items: center; }
+.vm-tile .detail-actions { align-self: center; }
+
+.vm-box-sub { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; }
+
 /* Tilbake-knapp øverst i det utvidede kortet */
 .detail-back {
   display: inline-flex;
@@ -462,6 +499,8 @@
 }
 
 @media (max-width: 640px) {
+  .vm-headline { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .vm-hl-item { font-size: 15px; white-space: normal; }
   .vm-boxes-5, .vm-boxes-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .vm-boxes-5 > :first-child { grid-column: 1 / -1; }
   .vm-boxes-5 > :first-child .keynum-label { display: none; }
@@ -476,5 +515,4 @@
   .vm-grid { --tile-min: 100%; }
   .vm-progress { width: 90px; }
   .vm-progress-wrap { margin-left: 0; }
-  .eyebrow { font-size: 11px; }
 }

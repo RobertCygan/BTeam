@@ -1,30 +1,43 @@
-/* Vannmålere — avlesning av vannmålere (Bolig Team Steigen). */
+/* Vannmålerstand — avlesning av vannmålere (Bolig Team Steigen). */
 (function () {
   'use strict';
 
   /* ---------- Kolonner ----------
-   * Samme kolonner og rekkefølge som i Excel-filen (A–O). Ved import finnes kolonnene ut fra
-   * overskriften; ellers brukes plasseringen. Ved eksport skrives de i samme rekkefølge.
+   * Excel-filen har faste kolonner A–T (se COLUMNS). Ved import finnes kolonnene ut fra overskriften
+   * (også de eldre navnene), ellers brukes plasseringen. Ved eksport skrives de i samme rekkefølge,
+   * med «Merknad» til slutt.
    */
   const FIELDS = [
-    { key: 'avt',     header: 'AvtLnr',           headers: ['avtlnr', 'avtalenr', 'avtalenr.'],   label: 'Avtalenr.',       kind: 'int', width: 9 },
-    { key: 'punkt',   header: 'Punkt Nr.',        headers: ['punktnr.', 'punktnr'],               label: 'Punktnr.',        kind: 'int', width: 9 },
-    { key: 'gnr',     header: 'Gnr',              headers: ['gnr'],                               label: 'Gnr',             kind: 'int', width: 6 },
-    { key: 'bnr',     header: 'Bnr',              headers: ['bnr'],                               label: 'Bnr',             kind: 'int', width: 6 },
-    { key: 'fnr',     header: 'Fnr',              headers: ['fnr'],                               label: 'Fnr',             kind: 'int', width: 6 },
-    { key: 'snr',     header: 'Snr',              headers: ['snr'],                               label: 'Snr',             kind: 'int', width: 6 },
-    { key: 'key',     header: 'KEY',              headers: ['key'],                               label: 'Gnr/Bnr/Fnr/Snr', kind: 'text', width: 12 },
-    { key: 'adr',     header: 'Måleradresse',     headers: ['måleradresse'],                      label: 'Måleradresse',    kind: 'text', width: 20 },
-    { key: 'hus',     header: 'Hus Nr.',          headers: ['husnr.', 'husnr'],                   label: 'Husnr.',          kind: 'int', width: 8 },
-    { key: 'vann',    header: 'vann%',            headers: ['vann%'],                             label: 'Vann %',          kind: 'int', width: 7 },
-    { key: 'avlop',   header: '% avløp',          headers: ['%avløp', 'avløp%'],                  label: 'Avløp %',         kind: 'int', width: 8 },
-    { key: 'eier',    header: 'Eier navn',        headers: ['eiernavn', 'eier'],                  label: 'Eier',            kind: 'text', width: 28 },
-    { key: 'sist',    header: 'Sist.avles.stand', headers: ['sist.avles.stand'],                  label: 'Forrige stand',   kind: 'reading', width: 15 },
-    { key: 'forbruk', header: 'Sist.forbruk',     headers: ['sist.forbruk'],                      label: 'Forrige forbruk', kind: 'reading', width: 12 },
-    { key: 'ny',      header: 'Ny.avles.stand2',  headers: ['ny.avles.stand2', 'ny.avles.stand'], label: 'Ny stand',        kind: 'reading', width: 15 },
+    { key: 'avt',     header: 'Avtalenr.',       headers: ['avtalenr.', 'avtalenr', 'avtlnr'],             label: 'Avtalenr.',       kind: 'int',     width: 9 },
+    { key: 'punkt',   header: 'Punktnr.',        headers: ['punktnr.', 'punktnr'],                         label: 'Punktnr.',        kind: 'int',     width: 9 },
+    { key: 'gnr',     header: 'Gnr',             headers: ['gnr'],                                         label: 'Gnr',             kind: 'int',     width: 6 },
+    { key: 'bnr',     header: 'Bnr',             headers: ['bnr'],                                         label: 'Bnr',             kind: 'int',     width: 6 },
+    { key: 'fnr',     header: 'Fnr',             headers: ['fnr'],                                         label: 'Fnr',             kind: 'int',     width: 6 },
+    { key: 'snr',     header: 'Snr',             headers: ['snr'],                                         label: 'Snr',             kind: 'int',     width: 6 },
+    { key: 'key',     header: 'G/B/F/S',         headers: ['g/b/f/s', 'key'],                              label: 'Gnr/Bnr/Fnr/Snr', kind: 'text',    width: 12 },
+    { key: 'adr',     header: 'Måleradresse',    headers: ['måleradresse'],                                label: 'Måleradresse',    kind: 'text',    width: 20 },
+    { key: 'hus',     header: 'Hus Nr.',         headers: ['husnr.', 'husnr'],                             label: 'Husnr.',          kind: 'int',     width: 8 },
+    { key: 'vann',    header: 'vann%',           headers: ['vann%'],                                       label: 'Vann %',          kind: 'int',     width: 7 },
+    { key: 'avlop',   header: '% avløp',         headers: ['%avløp', 'avløp%'],                            label: 'Avløp %',         kind: 'int',     width: 8 },
+    { key: 'eier',    header: 'Eier navn',       headers: ['eiernavn', 'eier'],                            label: 'Eier',            kind: 'text',    width: 28 },
+    { key: 'mobil',   header: 'Mobil.nr.',       headers: ['mobil.nr.', 'mobilnr.', 'mobilnr', 'mobil'],   label: 'Mobilnr.',        kind: 'phone',   width: 14 },
+    { key: 'kilde',   header: 'Kilde.',          headers: ['kilde.', 'kilde'],                             label: 'Kilde',           kind: 'text',    width: 9 },
+    { key: 'forbruk', header: 'Forrige forbruk', headers: ['forrigeforbruk', 'sist.forbruk'],              label: 'Forrige forbruk', kind: 'reading', width: 14 },
+    { key: 'sist',    header: 'Forrige stand',   headers: ['forrigestand', 'sist.avles.stand'],            label: 'Forrige stand',   kind: 'reading', width: 13 },
+    { key: 'ny',      header: 'Ny stand',        headers: ['nystand', 'ny.avles.stand2', 'ny.avles.stand'], label: 'Ny stand',       kind: 'reading', width: 11 },
+    { key: 'saldo',   header: 'Saldo',           headers: ['saldo'],                                       label: 'Saldo',           kind: 'reading', width: 11 },
   ];
   const FIELD = Object.fromEntries(FIELDS.map((f) => [f.key, f]));
-  const EXTRA_HEADERS = { nytt: 'Nytt forbruk', avlest: 'Avlest dato', merknad: 'Merknad' };
+  // Kolonner som ikke er vanlige felt: beregnet forbruk, dato for avlesning og merknad.
+  const SPECIAL_COLS = {
+    nytt:    { header: 'Nytt forbruk', headers: ['nyttforbruk'],              width: 12 },
+    avlest:  { header: 'Avlest',       headers: ['avlest', 'avlestdato'],     width: 12 },
+    merknad: { header: 'Merknad',      headers: ['merknad'],                  width: 30 },
+  };
+  // Rekkefølgen i Excel-filen (A–T) + Merknad.
+  const COLUMNS = ['avt', 'punkt', 'gnr', 'bnr', 'fnr', 'snr', 'key', 'adr', 'hus', 'vann', 'avlop', 'eier',
+    'mobil', 'kilde', 'forbruk', 'sist', 'ny', 'nytt', 'saldo', 'avlest', 'merknad'];
+  const colSpec = (k) => FIELD[k] || SPECIAL_COLS[k];
   const MATR = ['gnr', 'bnr', 'fnr', 'snr'];
 
   const SHOW_OPTIONS = [
@@ -40,6 +53,7 @@
   const SEARCH_IN = [
     { id: 'alle',  label: 'Alle felt' },
     { id: 'eier',  label: 'Eier (navn)' },
+    { id: 'mobil', label: 'Mobilnr.' },
     { id: 'avt',   label: 'Avtalenr.' },
     { id: 'gnr',   label: 'Gnr' },
     { id: 'bnr',   label: 'Bnr' },
@@ -54,11 +68,11 @@
   const TEXT_IN_ALL = ['eier', 'adr', 'key', 'merknad'];
 
   const STATUS = {
-    missing: { label: 'Mangler avlesning', hint: 'ny målerstand er ikke registrert ennå' },
+    missing: { label: 'Uavlest',           hint: 'ny målerstand er ikke registrert ennå' },
     done:    { label: 'Avlest',            hint: 'ny målerstand er registrert' },
   };
   const WARN = {
-    lavere:  { label: 'Lavere enn forrige', hint: 'ny stand er lavere enn forrige stand' },
+    lavere:  { label: 'Negativt forbruk',   hint: 'ny stand er lavere enn forrige stand' },
     hoy:     { label: 'Høyt forbruk',       hint: 'forbruket er mer enn tre ganger forrige forbruk' },
     uendret: { label: 'Uendret',            hint: 'ny stand er lik forrige stand (null forbruk)' },
   };
@@ -132,7 +146,28 @@
   const isNum = (v) => typeof v === 'number' && isFinite(v);
   const isBlank = (v) => v == null || (typeof v === 'string' && v.trim() === '');
 
-  const fmtNum = (v) => (isNum(v) ? numFmt.format(v) : (isBlank(v) ? '—' : String(v)));
+  // «-----» i Excel betyr «ingen verdi».
+  const isDashes = (v) => typeof v === 'string' && /^\s*-+\s*$/.test(v);
+  const fmtNum = (v) => (isNum(v) ? numFmt.format(v) : (isBlank(v) || isDashes(v) ? '—' : String(v)));
+
+  // 4712345678 → «+47 123 45 678», 12345678 → «123 45 678». 0 og «-----» = ingen nummer.
+  function phoneDigits(v) {
+    if (v == null || isDashes(v)) return '';
+    const d = String(v).replace(/\D/g, '');
+    return d.length >= 5 ? d : '';
+  }
+  function fmtPhone(v) {
+    const d = phoneDigits(v);
+    if (!d) return '';
+    const local = (x) => x.slice(0, 3) + ' ' + x.slice(3, 5) + ' ' + x.slice(5);
+    if (d.length === 10 && d.startsWith('47')) return '+47 ' + local(d.slice(2));
+    if (d.length === 8) return local(d);
+    return String(v).trim();
+  }
+  const telHref = (v) => {
+    const d = phoneDigits(v);
+    return d ? 'tel:' + (d.length === 10 && d.startsWith('47') ? '+' + d : d) : null;
+  };
   const fmtDiff = (v) => (isNum(v) ? (v > 0 ? '+' : v < 0 ? '−' : '') + numFmt.format(Math.abs(v)) : '—');
 
   // Tidspunkt («2026-12-08T10:32:00Z») eller bare dato («2026-12-08», fra Excel).
@@ -238,6 +273,11 @@
       const set = new Set(nums.map(Number));
       return { tokens: [], test: (r) => (set.has(r.v[scope]) ? new Set([scope]) : null) };
     }
+    if (scope === 'mobil') {
+      const d = raw.replace(/\D/g, '');
+      if (d.length < 2) return { error: 'Skriv minst to sifre av mobilnummeret.', tokens: [], test: () => null };
+      return { tokens: [], test: (r) => (r.mobilDigits.includes(d) ? new Set(['mobil']) : null) };
+    }
     if (scope === 'key') {
       const m = keyMatcher(raw);
       if (!m) return { error: 'Skriv Gnr/Bnr/Fnr/Snr, f.eks. 21/151 eller 21/151/0/3.', tokens: [], test: () => null };
@@ -273,6 +313,8 @@
               const hit = p.exact ? val === p.n : (k === 'avt' || k === 'punkt') && isNum(val) && String(val).startsWith(p.s);
               if (hit) { hits.add(k); ok = true; }
             }
+            // Lange tall kan også være (en del av) et mobilnummer.
+            if (p.s.length >= 5 && r.mobilDigits.includes(p.s)) { hits.add('mobil'); ok = true; }
           } else {
             for (const k of TEXT_IN_ALL) if (fieldHas(r, k, p.f)) { hits.add(k); ok = true; }
           }
@@ -328,6 +370,8 @@
       key: searchIndex(rec.keyText),
       merknad: rec.merknad ? searchIndex(rec.merknad) : null,
     };
+    rec.mobilText = fmtPhone(v.mobil);
+    rec.mobilDigits = phoneDigits(v.mobil);
     return rec;
   }
 
@@ -437,6 +481,7 @@
     if (typeof v === 'string') v = v.trim() || null;
     if (v == null) return null;
     if (f.key === 'adr' && v === 0) return null;
+    if (f.kind === 'phone') return v;
     if ((f.kind === 'int' || f.kind === 'reading') && typeof v === 'string' && /^-?\d+([.,]\d+)?$/.test(v)) {
       return Number(v.replace(',', '.'));
     }
@@ -445,22 +490,22 @@
 
   function recordsFromSheet(sheet) {
     const rows = sheet.rows;
-    let h = rows.findIndex((r, i) => i < 30 &&
-      r.some((v) => headerKey(v) === 'eiernavn') && r.some((v) => headerKey(v) === 'avtlnr'));
-    if (h < 0) h = rows.findIndex((r, i) => i < 30 && r.some((v) => headerKey(v) === 'eiernavn' || headerKey(v) === 'avtlnr'));
-    if (h < 0) throw new Error('Fant ikke kolonnene «AvtLnr» og «Eier navn» i arket.');
+    const isHeaderRow = (r) => r.some((v) => headerKey(v) === 'eiernavn') &&
+      r.some((v) => ['avtalenr.', 'avtalenr', 'avtlnr'].includes(headerKey(v)));
+    const h = rows.findIndex((r, i) => i < 30 && isHeaderRow(r));
+    if (h < 0) throw new Error('Fant ikke kolonnene «Avtalenr.» og «Eier navn» i arket.');
     const headerRow = rows[h];
 
+    // Kolonnene finnes ut fra overskriften; ellers brukes plasseringen (A–T).
     const colOf = {};
-    const headers = [];
-    FIELDS.forEach((f, i) => {
-      let idx = headerRow.findIndex((v) => f.headers.includes(headerKey(v)));
-      if (idx < 0) idx = i;
-      colOf[f.key] = idx;
-      headers.push(typeof headerRow[idx] === 'string' && headerRow[idx].trim() ? headerRow[idx] : f.header);
+    const headers = {};
+    COLUMNS.forEach((k, i) => {
+      const spec = colSpec(k);
+      let idx = headerRow.findIndex((v) => spec.headers.includes(headerKey(v)));
+      if (idx < 0 && k !== 'merknad') idx = i;
+      colOf[k] = idx;
+      if (idx >= 0 && typeof headerRow[idx] === 'string' && headerRow[idx].trim()) headers[k] = headerRow[idx];
     });
-    const dateCol = headerRow.findIndex((v) => headerKey(v) === 'avlestdato');
-    const noteCol = headerRow.findIndex((v) => headerKey(v) === 'merknad');
 
     const plain = [];
     for (let r = h + 1; r < rows.length; r++) {
@@ -469,15 +514,14 @@
       for (const f of FIELDS) values[f.key] = cleanValue(f, row[colOf[f.key]]);
       if (FIELDS.every((f) => values[f.key] == null)) continue;
       let avlest = null;
-      if (dateCol >= 0) {
-        const d = row[dateCol];
-        if (d instanceof Date && !isNaN(d)) avlest = d.toISOString().slice(0, 10);
-      }
+      const d = colOf.avlest >= 0 ? row[colOf.avlest] : null;
+      if (d instanceof Date && !isNaN(d)) avlest = d.toISOString().slice(0, 10);
+      const note = colOf.merknad >= 0 ? row[colOf.merknad] : null;
       plain.push({
         uid: plain.length + 1,
         values,
         avlest: isNum(values.ny) ? avlest : null,
-        merknad: noteCol >= 0 && !isBlank(row[noteCol]) ? String(row[noteCol]).trim() : '',
+        merknad: !isBlank(note) ? String(note).trim() : '',
         changed: null,
       });
     }
@@ -538,8 +582,7 @@
         toast('Lastet inn: ' + file.name);
         return;
       }
-      mutate((s) => 'Oppdatert fra ' + file.name + ': ' + s.total + ' målere · ' + s.updated + ' endret · ' +
-        s.added + ' nye · ' + s.removed + ' fjernet' + (s.kept ? ' · ' + s.kept + ' avlesninger beholdt' : '') + '.',
+      mutate((s) => mergeSummary(s, file.name),
       () => {
         const stats = mergeData(data);
         state.openId = null;
@@ -562,19 +605,21 @@
   }
 
   function exportExcel() {
-    const base = state.meta.headers && state.meta.headers.length === FIELDS.length ? state.meta.headers : FIELDS.map((f) => f.header);
-    const headers = base.concat(EXTRA_HEADERS.nytt, EXTRA_HEADERS.avlest, EXTRA_HEADERS.merknad);
-    const rows = state.records.map((r) => FIELDS.map((f) => r.v[f.key]).concat(
-      isNum(r.nytt) ? r.nytt : null,
-      r.avlest ? dayUtc(r.avlest) : null,
-      r.merknad || null));
+    const stored = state.meta.headers && !Array.isArray(state.meta.headers) ? state.meta.headers : {};
+    const headers = COLUMNS.map((k) => stored[k] || colSpec(k).header);
+    const rows = state.records.map((r) => COLUMNS.map((k) => {
+      if (k === 'nytt') return isNum(r.nytt) ? r.nytt : null;
+      if (k === 'avlest') return r.avlest ? dayUtc(r.avlest) : null;
+      if (k === 'merknad') return r.merknad || null;
+      return r.v[k];
+    }));
     const blob = XlsxWriter.write({
       sheetName: state.meta.sheetName || 'Vannmålere',
       title: null,
       headerRow: 1,
       headers,
       rows,
-      colWidths: FIELDS.map((f) => f.width).concat(12, 12, 30),
+      colWidths: COLUMNS.map((k) => colSpec(k).width),
     });
     const now = new Date();
     const name = 'Vannavlesning ' + now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()) + '.xlsx';
@@ -596,9 +641,20 @@
 
   async function init() {
     const stored = await readStore();
+    let notice = null;
     if (stored) {
       applyData(stored);
       state.hasStore = true;
+      // Filen er bygget med en nyere liste: oppdater de lagrede dataene med den (avlesninger
+      // registrert her beholdes når listen gjelder samme periode).
+      const base = EMBEDDED && EMBEDDED.meta && EMBEDDED.meta.baseId;
+      if (base && state.meta.baseId !== base) {
+        const stats = mergeData(EMBEDDED);
+        state.meta.baseId = base;
+        state.meta.savedAt = new Date().toISOString();
+        persist();
+        notice = mergeSummary(stats, EMBEDDED.meta.source || 'den nye listen');
+      }
     } else if (EMBEDDED) {
       applyData(EMBEDDED);
     }
@@ -607,6 +663,12 @@
       return;
     }
     showData();
+    if (notice) toast(notice, { ms: 8000 });
+  }
+
+  function mergeSummary(s, source) {
+    return 'Oppdatert fra ' + source + ': ' + s.total + ' målere · ' + s.updated + ' endret · ' +
+      s.added + ' nye · ' + s.removed + ' fjernet' + (s.kept ? ' · ' + s.kept + ' avlesninger beholdt' : '') + '.';
   }
 
   function showData() {
@@ -635,7 +697,7 @@
     const span = el('span', cls);
     const hits = rec && rec._hits;
     if (!hits || !hits.has(key)) { span.textContent = text; return span; }
-    if (NUM_IN_ALL.includes(key) || NUM_SCOPES.includes(key) || (key === 'key' && !state.matcher.tokens.length)) {
+    if (NUM_IN_ALL.includes(key) || NUM_SCOPES.includes(key) || key === 'mobil' || (key === 'key' && !state.matcher.tokens.length)) {
       span.append(el('mark', null, text));
       return span;
     }
@@ -661,6 +723,8 @@
     back: '<path d="M15 5l-7 7 7 7"/>',
     drop: '<path d="M12 3.5s-6 6.6-6 10.6a6 6 0 0 0 12 0c0-4-6-10.6-6-10.6z"/>',
     undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
+    pin: '<path d="M12 21s-6.5-6.2-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 14.8 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.3"/>',
+    phone: '<path d="M6.6 3h3l1.6 4.2-2 1.3a11 11 0 0 0 6.3 6.3l1.3-2 4.2 1.6v3a2 2 0 0 1-2.2 2A17 17 0 0 1 4.6 5.2 2 2 0 0 1 6.6 3z"/>',
   };
 
   function iconSvg(name, cls) {
@@ -733,7 +797,7 @@
     const face = el('button', 'face vm-face');
     face.type = 'button';
     face.setAttribute('aria-expanded', 'false');
-    face.setAttribute('aria-label', recordName(rec) + (rec.done ? ', avlest' : ', mangler avlesning') + ' – vis detaljer');
+    face.setAttribute('aria-label', recordName(rec) + (rec.done ? ', avlest' : ', uavlest') + ' – vis detaljer');
 
     const main = el('span', 'face-main');
     let first = true;
@@ -881,7 +945,7 @@
     const confirmed = state.confirm && state.confirm.uid === rec.uid && state.confirm.value === value;
     if ((w === 'lavere' || w === 'hoy') && !confirmed) {
       const text = w === 'lavere'
-        ? 'Lavere enn forrige stand (' + fmtNum(rec.v.sist) + '). Trykk ✓ igjen for å lagre likevel.'
+        ? 'Negativt forbruk: lavere enn forrige stand (' + fmtNum(rec.v.sist) + '). Trykk ✓ igjen for å lagre likevel.'
         : 'Uvanlig høyt forbruk: ' + fmtDiff(value - rec.v.sist) + ' (forrige ' + fmtNum(rec.v.forbruk) + '). Trykk ✓ igjen for å lagre likevel.';
       state.confirm = { uid: rec.uid, value, text };
       setMsg(text, 'is-warn');
@@ -974,11 +1038,25 @@
     const head = el('div', 'detail-head');
     const mono = el('div', 'monogram', initials(rec.eierText) || '—');
     mono.setAttribute('aria-hidden', 'true');
-    const titles = el('div', 'detail-titles');
+    // Navn, måleradresse og mobilnummer på én linje mellom initialene og knappene.
+    const titles = el('div', 'detail-titles vm-headline');
     const h2 = el('h2', 'detail-name');
     h2.tabIndex = -1;
     h2.append(rec.eierText ? hl(rec.eierText, null, 'eier', rec) : 'Uten eier');
-    titles.append(h2);
+    const adr = el('span', 'vm-hl-item');
+    adr.title = 'Måleradresse';
+    adr.append(iconSvg('pin'), rec.adrText ? hl(rec.adrText, null, 'adr', rec) : el('span', 'is-missing', 'Uten adresse'));
+    let tel;
+    if (rec.mobilText) {
+      tel = el('a', 'vm-hl-item vm-tel');
+      tel.href = telHref(rec.v.mobil);
+      tel.append(iconSvg('phone'), hl(rec.mobilText, null, 'mobil', rec));
+    } else {
+      tel = el('span', 'vm-hl-item');
+      tel.append(iconSvg('phone'), el('span', 'is-missing', 'Ingen mobilnr.'));
+    }
+    tel.title = 'Mobilnr.';
+    titles.append(h2, adr, tel);
     const actions = el('div', 'detail-actions');
     const close = el('button', 'close');
     close.type = 'button';
@@ -1014,15 +1092,17 @@
       infoBox(rec, { label: 'Avløp %', value: fmtNum(rec.v.avlop) }));
     d.append(row1);
 
-    // Linje 2: måleradresse og avlesningene
+    // Linje 2: avlesningene
     const row2 = el('div', 'vm-boxes vm-boxes-6');
+    const avlestBox = infoBox(rec, { label: 'Avlest', value: rec.avlest ? formatStamp(rec.avlest) : '—', cls: 'is-text' });
+    if (!isBlank(rec.v.kilde) && !isDashes(rec.v.kilde)) avlestBox.append(el('span', 'vm-box-sub', 'Kilde: ' + String(rec.v.kilde).trim()));
     row2.append(
-      infoBox(rec, { label: 'Måleradresse', value: rec.adrText, key: 'adr', cls: 'is-text' }),
       infoBox(rec, { label: 'Forrige stand', value: fmtNum(rec.v.sist) }),
       infoBox(rec, { label: 'Forrige forbruk', value: fmtNum(rec.v.forbruk) }),
       infoBox(rec, { label: 'Ny stand', value: fmtNum(rec.v.ny), cls: rec.done ? 'is-new' : '' }),
       infoBox(rec, { label: 'Nytt forbruk', value: isNum(rec.nytt) ? fmtDiff(rec.nytt) : '—' }),
-      infoBox(rec, { label: 'Avlest', value: rec.avlest ? formatStamp(rec.avlest) : '—', cls: 'is-text' }));
+      infoBox(rec, { label: 'Saldo', value: fmtNum(rec.v.saldo) }),
+      avlestBox);
     d.append(row2);
 
     // Nederst: merknad
@@ -1106,7 +1186,7 @@
     const top = el('span', 'face-top');
     const main = el('span', 'face-main');
     main.append(el('span', 'street-name is-primary', g.name));
-    main.append(el('span', 'street-sub', total + ' ' + plural(total, 'måler', 'målere') + ' · ' + done + ' avlest · ' + (total - done) + ' mangler'));
+    main.append(el('span', 'street-sub', total + ' ' + plural(total, 'måler', 'målere') + ' · ' + done + ' avlest · ' + (total - done) + ' uavlest'));
     top.append(main, el('span', 'street-count', String(total)));
     face.append(top);
     const houses = [...new Set(g.units.map((u) => u.house).filter(Boolean))].sort(collator.compare);
@@ -1432,7 +1512,10 @@
   /* ---------- Redigering ---------- */
 
   const EDIT_SECTIONS = [
-    { title: 'Eier', fields: [{ key: 'eier', wide: true, placeholder: 'Etternavn Fornavn eller firmanavn' }] },
+    { title: 'Eier', fields: [
+      { key: 'eier', wide: true, placeholder: 'Etternavn Fornavn eller firmanavn' },
+      { key: 'mobil', inputmode: 'tel', placeholder: 'f.eks. 4712345678' },
+    ] },
     { title: 'Måler og adresse', cls: 'ed-sec-adr', fields: [
       { key: 'adr', wide: true, placeholder: 'Gatenavn, f.eks. Leinesveien' },
       { key: 'hus', inputmode: 'numeric' },
@@ -1446,6 +1529,7 @@
     { title: 'Andeler', fields: [{ key: 'vann', inputmode: 'numeric' }, { key: 'avlop', inputmode: 'numeric' }] },
     { title: 'Avlesning', fields: [
       { key: 'sist', inputmode: 'decimal' }, { key: 'forbruk', inputmode: 'decimal' }, { key: 'ny', inputmode: 'decimal' },
+      { key: 'saldo', inputmode: 'decimal' }, { key: 'kilde', placeholder: 'Sms, Web, Massiv …' },
     ] },
     { title: 'Merknad', fields: [{ key: 'merknad', kind: 'textarea', wide: true, label: 'Merknad', placeholder: 'F.eks. «Måler byttet» eller «Ny eier fra 01.01.2027»' }] },
   ];
@@ -1508,7 +1592,7 @@
     for (const f of FIELDS) {
       const input = ed.inputs[f.key];
       if (!input) continue;
-      input.value = f.key === 'adr' ? normText(v.adr) : toInput(v[f.key]);
+      input.value = f.key === 'adr' ? normText(v.adr) : isDashes(v[f.key]) ? '' : toInput(v[f.key]);
       setHint(f.key, '');
     }
     ed.inputs.merknad.value = rec ? rec.merknad || '' : '';
@@ -1534,7 +1618,13 @@
       if (f.key === 'key') continue;
       const raw = ed.inputs[f.key].value.trim();
       const old = ed.rec ? ed.rec.v[f.key] : null;
-      if (!raw) { out[f.key] = null; continue; }
+      if (!raw) { out[f.key] = isDashes(old) ? old : null; continue; }
+      if (isDashes(raw)) { out[f.key] = old != null ? old : raw; continue; }
+      if (f.kind === 'phone') {
+        const digits = raw.replace(/[\s\-()]/g, '');
+        out[f.key] = /^\+?\d{5,15}$/.test(digits) ? Number(digits.replace('+', '')) : raw;
+        continue;
+      }
       if (f.kind === 'int' || f.kind === 'reading') {
         const n = parseNumber(raw);
         if (n == null) {
