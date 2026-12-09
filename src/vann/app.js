@@ -78,7 +78,8 @@
   };
 
   const SORTS = ['file', 'eier', 'avt', 'gbnr', 'adr', 'missing'];
-  const STORE_KEY = 'vannapp.data.v1';
+  const STORE_KEY = 'vannapp.data.v2';
+  const OLD_STORE_KEY = 'vannapp.data.v1'; // kryptert lagring fra versjonen med innlogging
   const PREF = 'vannapp.';
 
   /* ---------- Tilstand ---------- */
@@ -113,7 +114,7 @@
   const els = {
     subtitle: $('subtitle'), source: $('source'),
     fileInput: $('fileInput'), importBtn: $('importBtn'), exportBtn: $('exportBtn'),
-    moreBtn: $('moreBtn'), moreMenu: $('moreMenu'), resetCmd: $('resetCmd'), logoutCmd: $('logoutCmd'),
+    moreBtn: $('moreBtn'), moreMenu: $('moreMenu'), resetCmd: $('resetCmd'),
     search: $('search'), scope: $('scope'), searchHint: $('searchHint'), searchClear: $('searchClear'),
     showBtn: $('showBtn'), showValue: $('showValue'), showMenu: $('showMenu'),
     sort: $('sort'), hideDone: $('hideDone'), count: $('count'),
@@ -412,40 +413,87 @@
     state.nextUid = next;
   }
 
-  /* ---------- Lagring (kryptert i nettleseren) ---------- */
+  /* ---------- Lagring i nettleseren ---------- */
 
+  // Hver endring lagres straks i nettleserens lokale lagring (localStorage). Den blir liggende
+  // når fanen lukkes eller maskinen startes på nytt, men gjelder bare denne nettleseren på denne maskinen.
   let storeChain = Promise.resolve();
   const queueStore = (op) => (storeChain = storeChain.then(op).catch(() => {}));
+  let lastWritten = null;
 
   function persist() {
     state.hasStore = true;
-    const text = JSON.stringify({ version: 1, meta: state.meta, records: state.records.map(toPlain) });
-    return queueStore(async () => {
+    const text = JSON.stringify({ version: 2, meta: state.meta, records: state.records.map(toPlain) });
+    return queueStore(() => {
       try {
-        localStorage.setItem(STORE_KEY, JSON.stringify(await BoligAuth.encrypt(text)));
+        localStorage.setItem(STORE_KEY, text);
+        lastWritten = text;
       } catch (e) {
         toast('Endringene kunne ikke lagres i nettleseren – bruk «Eksporter» for å ta vare på dem.');
       }
     });
   }
 
+  const validStore = (data) => (data && Array.isArray(data.records) ? data : null);
+
   async function readStore() {
     let raw = null;
     try { raw = localStorage.getItem(STORE_KEY); } catch (e) { return null; }
+    if (raw) {
+      try { return validStore(JSON.parse(raw)); } catch (e) { return null; }
+    }
+    return readOldStore();
+  }
+
+  // Endringer fra versjonen med innlogging ligger kryptert under den gamle nøkkelen. De hentes inn én gang
+  // med nøkkelen som er bygget inn i filen, lagres på nytt uten kryptering, og den gamle kopien slettes.
+  async function readOldStore() {
+    let raw = null;
+    try { raw = localStorage.getItem(OLD_STORE_KEY); } catch (e) { return null; }
     if (!raw) return null;
     try {
-      const data = JSON.parse(await BoligAuth.decrypt(JSON.parse(raw)));
-      return data && Array.isArray(data.records) ? data : null;
+      const node = document.getElementById('legacy');
+      const legacy = node && JSON.parse(node.textContent);
+      if (!legacy || !legacy.key || !(window.crypto && crypto.subtle)) throw new Error('ingen nøkkel');
+      const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      const blob = JSON.parse(raw);
+      const key = await crypto.subtle.importKey('raw', bytes(legacy.key), { name: 'AES-GCM' }, false, ['decrypt']);
+      const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(blob.iv) }, key, bytes(blob.ct));
+      const data = validStore(JSON.parse(new TextDecoder().decode(plain)));
+      if (!data) return null;
+      state.migrated = true;
+      return data;
     } catch (e) {
-      toast('Lagrede endringer i denne nettleseren kunne ikke åpnes (filen eller passordet er endret).');
+      toast('Lagrede endringer fra den forrige versjonen kunne ikke hentes inn.');
       return null;
     }
   }
 
   function clearStore() {
     state.hasStore = false;
-    return queueStore(() => { localStorage.removeItem(STORE_KEY); });
+    lastWritten = null;
+    return queueStore(() => {
+      localStorage.removeItem(STORE_KEY);
+      localStorage.removeItem(OLD_STORE_KEY);
+    });
   }
+
+  // Er filen åpen i flere faner, hentes endringer fra de andre fanene inn her, så ingen
+  // avlesninger blir overskrevet av en fane som viser eldre data.
+  window.addEventListener('storage', (e) => {
+    if (e.key !== STORE_KEY || !EMBEDDED || els.editor.open) return;
+    if (e.newValue == null) return;
+    if (e.newValue === lastWritten) return;
+    let data = null;
+    try { data = validStore(JSON.parse(e.newValue)); } catch (err) { return; }
+    if (!data) return;
+    const openId = state.openId;
+    applyData(data);
+    state.hasStore = true;
+    lastWritten = e.newValue;
+    state.openId = state.records.some((r) => r.uid === openId) ? openId : null;
+    if (state.records.length) showData();
+  });
 
   function mutate(message, fn) {
     const before = snapshot();
@@ -645,6 +693,12 @@
     if (stored) {
       applyData(stored);
       state.hasStore = true;
+      if (state.migrated) {
+        // Lagre de innhentede endringene på nytt (ukryptert) og fjern den krypterte kopien.
+        await persist();
+        try { localStorage.removeItem(OLD_STORE_KEY); } catch (e) { /* ingenting */ }
+        notice = 'Endringene fra den forrige versjonen er hentet inn.';
+      }
       // Filen er bygget med en nyere liste: oppdater de lagrede dataene med den (avlesninger
       // registrert her beholdes når listen gjelder samme periode).
       const base = EMBEDDED && EMBEDDED.meta && EMBEDDED.meta.baseId;
@@ -653,7 +707,7 @@
         state.meta.baseId = base;
         state.meta.savedAt = new Date().toISOString();
         persist();
-        notice = mergeSummary(stats, EMBEDDED.meta.source || 'den nye listen');
+        notice = (notice ? notice + ' ' : '') + mergeSummary(stats, EMBEDDED.meta.source || 'den nye listen');
       }
     } else if (EMBEDDED) {
       applyData(EMBEDDED);
@@ -1882,7 +1936,6 @@
     renderAll();
     toast('De innebygde dataene er lastet inn på nytt.', { action: 'Angre', run: undo, ms: 8000 });
   });
-  els.logoutCmd.addEventListener('click', () => { setMoreMenu(false); BoligAuth.logout(); });
 
   els.editorForm.addEventListener('submit', (e) => { e.preventDefault(); saveEditor(); });
   els.cancelBtn.addEventListener('click', closeEditor);
@@ -1923,7 +1976,7 @@
     dragDepth = 0;
     document.body.classList.remove('is-dragging');
     const file = e.dataTransfer && e.dataTransfer.files[0];
-    if (file && document.body.classList.contains('is-unlocked')) loadFile(file);
+    if (file) loadFile(file);
   });
 
   if ('ResizeObserver' in window) {
@@ -1934,10 +1987,8 @@
 
   buildShowMenu();
   buildEditorForm();
-  BoligAuth.unlock().then((data) => {
-    EMBEDDED = data;
-    return init();
-  }).then(() => {
+  try { EMBEDDED = JSON.parse(document.getElementById('payload').textContent); } catch (e) { EMBEDDED = null; }
+  init().then(() => {
     updateSource();
     navReplace();
   });

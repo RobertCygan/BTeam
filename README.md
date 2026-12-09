@@ -49,7 +49,9 @@ Filen kan kopieres eller sendes og åpnes i Chrome, Edge, Firefox eller Safari p
 
 ## Vannmålerstand — `vann.html`
 
-En egen app i samme stil for avlesning av vannmålere. Den åpnes på samme måte (én fil, innlogging, kryptert).
+En egen app i samme stil for avlesning av vannmålere: én fil som åpnes direkte i nettleseren, **uten innlogging**.
+Dataene ligger derfor ukryptert i `vann.html`, og filen legges ikke i dette (offentlige) repositoriet — se
+«Personopplysninger» nedenfor.
 Excel-filen (f.eks. `DATA.xlsm`) har faste kolonner A–T: Avtalenr., Punktnr., Gnr, Bnr, Fnr, Snr, G/B/F/S,
 Måleradresse, Hus Nr., vann%, % avløp, Eier navn, Mobil.nr., Kilde., Forrige forbruk, Forrige stand, Ny stand,
 Nytt forbruk, Saldo, Avlest.
@@ -74,16 +76,21 @@ Nytt forbruk, Saldo, Avlest.
   Alt kan angres. Når `vann.html` bygges med en ny liste, oppdateres de lagrede dataene på samme måte ved åpning.
 - **Eksporter** laster ned en Excel-fil med kolonnene A–T (Nytt forbruk og Avlest fylles ut) pluss «Merknad».
   Filen kan lastes opp igjen.
+- **Lagring**: hver avlesning og endring lagres straks i nettleseren og er der også etter at fanen er lukket og
+  maskinen startet på nytt — i samme nettleser på samme maskin (ikke i privat modus, og ikke hvis
+  nettleserdataene slettes). Selve filen endres ikke, så andre maskiner ser ikke avlesningene; bruk
+  «Eksporter» for å ta vare på dem eller flytte dem. Er filen åpen i flere faner, holdes fanene oppdatert.
+  Endringer fra den tidligere utgaven med innlogging hentes inn automatisk første gang.
 
 ## For utviklere: bygge `index.html`
 
-Kildekoden ligger i `src/` (vannmålerappen i `src/vann/`). `tools/build.py` setter alt sammen til én fil,
-krypterer dataene fra Excel-filen og skriver `index.html` eller `vann.html`:
+Kildekoden ligger i `src/` (vannmålerappen i `src/vann/`). `tools/build.py` setter alt sammen til én fil
+med dataene fra Excel-filen og skriver `index.html` (kryptert) eller `vann.html` (ukryptert):
 
 ```bash
 pip install openpyxl cryptography
 python3 tools/build.py --data Data.xlsx                 # index.html — spør etter passordet
-python3 tools/build.py vann --data sti/til/DATA.xlsm      # vann.html
+python3 tools/build.py vann --data sti/til/DATA.xlsm      # vann.html — ingen passord
 ```
 
 | Fil | Innhold |
@@ -91,7 +98,7 @@ python3 tools/build.py vann --data sti/til/DATA.xlsm      # vann.html
 | `src/template.html` | sidens oppbygning (innlogging, verktøylinje, panel, redigering) |
 | `src/style.css` | utseende (lyst og mørkt tema, mobil) |
 | `src/app.js` | kort, frister, søk, redigering, gater, lagring, eksport |
-| `src/login.js` | innlogging og kryptering |
+| `src/login.js` | innlogging og kryptering (bare `index.html`) |
 | `src/navn-kjonn.js` | fornavn → antatt kjønn |
 | `src/xlsx-reader.js`, `src/xlsx-writer.js` | lese og skrive `.xlsx` uten eksterne biblioteker |
 | `src/vann/` | vannmålerappen (`template.html`, `app.js`, `vann.css`) |
@@ -102,6 +109,8 @@ fortsatt kan åpnes etter en ny bygging (så lenge bruker og passord er de samme
 
 ## Personopplysninger
 
-`index.html` inneholder bare krypterte data. `Data.xlsx` inneholder derimot personopplysninger i klartekst,
+`index.html` inneholder bare krypterte data. `vann.html` inneholder navn, adresser og mobilnumre i klartekst
+og står derfor i `.gitignore` — bygg den lokalt og del den bare med dem som skal bruke den.
+`Data.xlsx` inneholder også personopplysninger i klartekst,
 og dette repositoriet er **offentlig** — fjern filen fra repositoriet og git-historikken, eller gjør
 repositoriet privat.
