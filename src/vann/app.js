@@ -78,8 +78,8 @@
   };
 
   const SORTS = ['file', 'eier', 'avt', 'gbnr', 'adr', 'missing'];
-  const STORE_KEY = 'vannapp.data.v2';
-  const OLD_STORE_KEY = 'vannapp.data.v1'; // kryptert lagring fra versjonen med innlogging
+  const STORE_KEY = 'vannapp.data.v1';
+  const PLAIN_STORE_KEY = 'vannapp.data.v2'; // ukryptert lagring fra en kort periode uten innlogging
   const PREF = 'vannapp.';
 
   /* ---------- Tilstand ---------- */
@@ -114,7 +114,7 @@
   const els = {
     subtitle: $('subtitle'), source: $('source'),
     fileInput: $('fileInput'), importBtn: $('importBtn'), exportBtn: $('exportBtn'),
-    moreBtn: $('moreBtn'), moreMenu: $('moreMenu'), resetCmd: $('resetCmd'),
+    moreBtn: $('moreBtn'), moreMenu: $('moreMenu'), resetCmd: $('resetCmd'), logoutCmd: $('logoutCmd'),
     search: $('search'), scope: $('scope'), searchHint: $('searchHint'), searchClear: $('searchClear'),
     showBtn: $('showBtn'), showValue: $('showValue'), showMenu: $('showMenu'),
     sort: $('sort'), hideDone: $('hideDone'), count: $('count'),
@@ -413,23 +413,22 @@
     state.nextUid = next;
   }
 
-  /* ---------- Lagring i nettleseren ---------- */
+  /* ---------- Lagring (kryptert i nettleseren) ---------- */
 
-  // Hver endring lagres straks i nettleserens lokale lagring (localStorage). Den blir liggende
-  // når fanen lukkes eller maskinen startes på nytt, men gjelder bare denne nettleseren på denne maskinen.
   let storeChain = Promise.resolve();
   const queueStore = (op) => (storeChain = storeChain.then(op).catch(() => {}));
-  let lastWritten = null;
 
+  // Gir true når endringene er lagret.
   function persist() {
     state.hasStore = true;
-    const text = JSON.stringify({ version: 2, meta: state.meta, records: state.records.map(toPlain) });
-    return queueStore(() => {
+    const text = JSON.stringify({ version: 1, meta: state.meta, records: state.records.map(toPlain) });
+    return queueStore(async () => {
       try {
-        localStorage.setItem(STORE_KEY, text);
-        lastWritten = text;
+        localStorage.setItem(STORE_KEY, JSON.stringify(await BoligAuth.encrypt(text)));
+        return true;
       } catch (e) {
         toast('Endringene kunne ikke lagres i nettleseren – bruk «Eksporter» for å ta vare på dem.');
+        return false;
       }
     });
   }
@@ -437,62 +436,55 @@
   const validStore = (data) => (data && Array.isArray(data.records) ? data : null);
 
   async function readStore() {
+    // Endringer fra utgaven uten innlogging ligger ukryptert; de hentes inn og krypteres (se init()).
+    let plain = null;
+    try { plain = localStorage.getItem(PLAIN_STORE_KEY); } catch (e) { return null; }
+    if (plain) {
+      try {
+        const data = validStore(JSON.parse(plain));
+        if (data) { state.fromPlain = true; return data; }
+      } catch (e) { /* ugyldig – prøv den krypterte lagringen */ }
+    }
     let raw = null;
     try { raw = localStorage.getItem(STORE_KEY); } catch (e) { return null; }
-    if (raw) {
-      try { return validStore(JSON.parse(raw)); } catch (e) { return null; }
-    }
-    return readOldStore();
-  }
-
-  // Endringer fra versjonen med innlogging ligger kryptert under den gamle nøkkelen. De hentes inn én gang
-  // med nøkkelen som er bygget inn i filen, lagres på nytt uten kryptering, og den gamle kopien slettes.
-  async function readOldStore() {
-    let raw = null;
-    try { raw = localStorage.getItem(OLD_STORE_KEY); } catch (e) { return null; }
     if (!raw) return null;
     try {
-      const node = document.getElementById('legacy');
-      const legacy = node && JSON.parse(node.textContent);
-      if (!legacy || !legacy.key || !(window.crypto && crypto.subtle)) throw new Error('ingen nøkkel');
-      const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-      const blob = JSON.parse(raw);
-      const key = await crypto.subtle.importKey('raw', bytes(legacy.key), { name: 'AES-GCM' }, false, ['decrypt']);
-      const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(blob.iv) }, key, bytes(blob.ct));
-      const data = validStore(JSON.parse(new TextDecoder().decode(plain)));
-      if (!data) return null;
-      state.migrated = true;
-      return data;
+      return validStore(JSON.parse(await BoligAuth.decrypt(JSON.parse(raw))));
     } catch (e) {
-      toast('Lagrede endringer fra den forrige versjonen kunne ikke hentes inn.');
+      toast('Lagrede endringer i denne nettleseren kunne ikke åpnes (filen eller passordet er endret).');
       return null;
     }
   }
 
   function clearStore() {
     state.hasStore = false;
-    lastWritten = null;
     return queueStore(() => {
       localStorage.removeItem(STORE_KEY);
-      localStorage.removeItem(OLD_STORE_KEY);
+      localStorage.removeItem(PLAIN_STORE_KEY);
     });
   }
 
   // Er filen åpen i flere faner, hentes endringer fra de andre fanene inn her, så ingen
   // avlesninger blir overskrevet av en fane som viser eldre data.
   window.addEventListener('storage', (e) => {
-    if (e.key !== STORE_KEY || !EMBEDDED || els.editor.open) return;
-    if (e.newValue == null) return;
-    if (e.newValue === lastWritten) return;
-    let data = null;
-    try { data = validStore(JSON.parse(e.newValue)); } catch (err) { return; }
-    if (!data) return;
-    const openId = state.openId;
-    applyData(data);
-    state.hasStore = true;
-    lastWritten = e.newValue;
-    state.openId = state.records.some((r) => r.uid === openId) ? openId : null;
-    if (state.records.length) showData();
+    if (e.key !== STORE_KEY || e.newValue == null || !EMBEDDED || els.editor.open) return;
+    const blob = e.newValue;
+    queueStore(async () => {
+      let data = null;
+      try { data = validStore(JSON.parse(await BoligAuth.decrypt(JSON.parse(blob)))); } catch (err) { return; }
+      if (!data || els.editor.open) return;
+      // Behold en stand som er under innskriving.
+      const active = document.activeElement;
+      const typing = active && active.tagName === 'INPUT' && active.id && active.value ? { id: active.id, value: active.value } : null;
+      const openId = state.openId;
+      applyData(data);
+      state.hasStore = true;
+      state.openId = state.records.some((r) => r.uid === openId) ? openId : null;
+      if (!state.records.length) return;
+      showData();
+      const input = typing && document.getElementById(typing.id);
+      if (input) { input.value = typing.value; input.focus(); }
+    });
   });
 
   function mutate(message, fn) {
@@ -693,11 +685,12 @@
     if (stored) {
       applyData(stored);
       state.hasStore = true;
-      if (state.migrated) {
-        // Lagre de innhentede endringene på nytt (ukryptert) og fjern den krypterte kopien.
-        await persist();
-        try { localStorage.removeItem(OLD_STORE_KEY); } catch (e) { /* ingenting */ }
-        notice = 'Endringene fra den forrige versjonen er hentet inn.';
+      if (state.fromPlain) {
+        // Krypter endringene fra utgaven uten innlogging og fjern den ukrypterte kopien.
+        state.fromPlain = false;
+        if (await persist()) {
+          try { localStorage.removeItem(PLAIN_STORE_KEY); } catch (e) { /* ingenting */ }
+        }
       }
       // Filen er bygget med en nyere liste: oppdater de lagrede dataene med den (avlesninger
       // registrert her beholdes når listen gjelder samme periode).
@@ -707,7 +700,7 @@
         state.meta.baseId = base;
         state.meta.savedAt = new Date().toISOString();
         persist();
-        notice = (notice ? notice + ' ' : '') + mergeSummary(stats, EMBEDDED.meta.source || 'den nye listen');
+        notice = mergeSummary(stats, EMBEDDED.meta.source || 'den nye listen');
       }
     } else if (EMBEDDED) {
       applyData(EMBEDDED);
@@ -1936,6 +1929,7 @@
     renderAll();
     toast('De innebygde dataene er lastet inn på nytt.', { action: 'Angre', run: undo, ms: 8000 });
   });
+  els.logoutCmd.addEventListener('click', () => { setMoreMenu(false); BoligAuth.logout(); });
 
   els.editorForm.addEventListener('submit', (e) => { e.preventDefault(); saveEditor(); });
   els.cancelBtn.addEventListener('click', closeEditor);
@@ -1976,7 +1970,7 @@
     dragDepth = 0;
     document.body.classList.remove('is-dragging');
     const file = e.dataTransfer && e.dataTransfer.files[0];
-    if (file) loadFile(file);
+    if (file && document.body.classList.contains('is-unlocked')) loadFile(file);
   });
 
   if ('ResizeObserver' in window) {
@@ -1987,8 +1981,10 @@
 
   buildShowMenu();
   buildEditorForm();
-  try { EMBEDDED = JSON.parse(document.getElementById('payload').textContent); } catch (e) { EMBEDDED = null; }
-  init().then(() => {
+  BoligAuth.unlock().then((data) => {
+    EMBEDDED = data;
+    return init();
+  }).then(() => {
     updateSource();
     navReplace();
   });

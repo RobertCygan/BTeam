@@ -5,9 +5,8 @@ Bygger appene som én selvstendig HTML-fil hver, med alt innebygd (stiler, skrip
     bolig  →  index.html   (leietakere, data fra Data.xlsx)
     vann   →  vann.html    (vannmålerstand, data fra DATA.xlsm)
 
-bolig: dataene krypteres (AES-256-GCM, nøkkel fra PBKDF2-SHA256 av brukernavn og passord) og
-       kan bare åpnes med innlogging. Passordet lagres ikke noe sted; det oppgis når filen bygges.
-vann:  ingen innlogging – dataene ligger ukryptert i filen. vann.html legges derfor ikke i git.
+Dataene hentes fra Excel-filen og krypteres (AES-256-GCM, nøkkel fra PBKDF2-SHA256 av
+brukernavn og passord). Passordet lagres ikke noe sted; det oppgis når filen bygges:
 
     BOLIG_PASSORD='...' python3 tools/build.py                       # bolig (spør etter passord uten variabelen)
     python3 tools/build.py bolig --data sti/til/Data.xlsx --bruker BoligTeam
@@ -16,10 +15,6 @@ vann:  ingen innlogging – dataene ligger ukryptert i filen. vann.html legges d
 Krever: pip install openpyxl cryptography
 Salt og antall iterasjoner gjenbrukes fra en eksisterende index.html, slik at endringer som er lagret
 i nettleseren, fortsatt kan åpnes etter en ny bygging (bruk --ny-salt for å lage nytt).
-
-Overgang for vann.html: endringer som ble lagret i nettleseren med den gamle, krypterte versjonen,
-hentes inn automatisk første gang den nye filen åpnes. Nøkkelen til det lages når den gamle krypterte
-vann.html bygges om med BOLIG_PASSORD satt, og den føres videre ved senere bygginger.
 """
 import argparse
 import base64
@@ -229,7 +224,6 @@ TARGETS = {
         'template': 'template.html',
         'css': ['style.css'],
         'scripts': ['theme.js', 'xlsx-reader.js', 'xlsx-writer.js', 'navn-kjonn.js', 'login.js', 'app.js'],
-        'encrypt': True,
         'reader': read_excel,
         'logo': logo,
         'data': ROOT / 'Data.xlsx',
@@ -240,8 +234,7 @@ TARGETS = {
     'vann': {
         'template': 'vann/template.html',
         'css': ['style.css', 'vann/vann.css'],
-        'scripts': ['theme.js', 'xlsx-reader.js', 'xlsx-writer.js', 'vann/app.js'],
-        'encrypt': False,
+        'scripts': ['theme.js', 'xlsx-reader.js', 'xlsx-writer.js', 'login.js', 'vann/app.js'],
         'reader': read_vann,
         'logo': logo_vann,
         'data': ROOT / 'DATA.xlsm',
@@ -252,52 +245,22 @@ TARGETS = {
 }
 
 
-def embedded_json(path, node_id):
+def existing_kdf(path):
     if not path.exists():
         return None
-    m = re.search(r'<script type="application/json" id="' + node_id + r'">(.*?)</script>', path.read_text('utf-8'), re.S)
+    m = re.search(r'<script type="application/json" id="payload">(.*?)</script>', path.read_text('utf-8'), re.S)
     if not m:
         return None
     try:
-        return json.loads(m.group(1))
-    except ValueError:
-        return None
-
-
-def existing_kdf(path):
-    p = embedded_json(path, 'payload')
-    try:
+        p = json.loads(m.group(1))
         return base64.b64decode(p['salt']), int(p['iter'])
-    except (TypeError, ValueError, KeyError):
+    except (ValueError, KeyError):
         return None
-
-
-def derive_key(user, password, salt, iterations):
-    return hashlib.pbkdf2_hmac('sha256', (user.strip().lower() + '\n' + password).encode('utf-8'),
-                               salt, iterations, dklen=32)
-
-
-def legacy_key(path, user):
-    """Nøkkelen som trengs for å hente inn endringer lagret av en tidligere, kryptert utgave av filen."""
-    old = embedded_json(path, 'legacy')
-    if old and old.get('key'):
-        return old
-    kdf = existing_kdf(path)
-    password = os.environ.get('BOLIG_PASSORD')
-    if not kdf or not password:
-        return None
-    salt, iterations = kdf
-    return {'salt': base64.b64encode(salt).decode('ascii'),
-            'key': base64.b64encode(derive_key(user, password, salt, iterations)).decode('ascii')}
-
-
-def script_json(value):
-    # «<» skrives som \u003c, så teksten aldri kan avslutte <script>-elementet.
-    return json.dumps(value, ensure_ascii=False, separators=(',', ':')).replace('<', '\\u003c')
 
 
 def encrypt(data, user, password, salt, iterations):
-    key = derive_key(user, password, salt, iterations)
+    key = hashlib.pbkdf2_hmac('sha256', (user.strip().lower() + '\n' + password).encode('utf-8'),
+                              salt, iterations, dklen=32)
     iv = os.urandom(12)
     ct = AESGCM(key).encrypt(iv, json.dumps(data, ensure_ascii=False).encode('utf-8'), None)
     b = lambda x: base64.b64encode(x).decode('ascii')
@@ -317,23 +280,16 @@ def main():
     data_path = Path(args.data) if args.data else t['data']
     if not data_path.exists():
         sys.exit(f'Fant ikke datafilen {data_path} – oppgi den med --data.')
+    password = os.environ.get('BOLIG_PASSORD') or getpass.getpass('Passord: ')
+    if not password:
+        sys.exit('Passord mangler.')
+
     out = Path(args.ut) if args.ut else t['out']
+    kdf = None if args.ny_salt else existing_kdf(out)
+    salt, iterations = kdf if kdf else (os.urandom(16), ITERATIONS)
+
     data = t['reader'](data_path)
-    extra = ''
-    if t['encrypt']:
-        password = os.environ.get('BOLIG_PASSORD') or getpass.getpass('Passord: ')
-        if not password:
-            sys.exit('Passord mangler.')
-        kdf = None if args.ny_salt else existing_kdf(out)
-        salt, iterations = kdf if kdf else (os.urandom(16), ITERATIONS)
-        payload = json.dumps(encrypt(data, args.bruker, password, salt, iterations))
-        note = ' (salt gjenbrukt)' if kdf else ' (nytt salt)'
-    else:
-        payload = script_json(data)
-        legacy = legacy_key(out, args.bruker)
-        if legacy:
-            extra = '\n<script type="application/json" id="legacy">' + script_json(legacy) + '</script>'
-        note = ' (ukryptert' + (', henter inn endringer fra den krypterte utgaven' if legacy else '') + ')'
+    payload = encrypt(data, args.bruker, password, salt, iterations)
 
     html = (SRC / t['template']).read_text('utf-8')
     css = '\n'.join((SRC / name).read_text('utf-8') for name in t['css'])
@@ -357,17 +313,17 @@ def main():
         html = html.replace('@FAVICON@', 'data:image/svg+xml,' + quote(t['logo']('fav'), safe=" =:/'#(),.-"))
     html = html.replace('<!-- @STYLE -->', '<style>\n' + css + '</style>')
     html = html.replace('<!-- @PAYLOAD -->',
-                        '<script type="application/json" id="payload">' + payload + '</script>' + extra)
+                        '<script type="application/json" id="payload">' + json.dumps(payload) + '</script>')
     html = html.replace('<!-- @SCRIPTS -->', '\n'.join(scripts))
     if '<!-- @' in html:
         sys.exit('Ukjent plassholder igjen i malen.')
 
     banner = ('<!--\n  ' + t['title'] + ' — bygget ' + datetime.date.today().strftime('%d.%m.%Y') +
-              ' fra src/ med tools/build.py. Ikke rediger denne filen direkte.\n' +
-              ('  Dataene er kryptert og kan bare åpnes med riktig innlogging.\n' if t['encrypt'] else
-               '  Dataene ligger ukryptert i filen (personopplysninger) – ikke legg den ut offentlig.\n') + '-->\n')
+              ' fra src/ med tools/build.py. Ikke rediger denne filen direkte.\n'
+              '  Dataene er kryptert og kan bare åpnes med riktig innlogging.\n-->\n')
     out.write_text(html.replace('<!doctype html>\n', '<!doctype html>\n' + banner, 1), 'utf-8')
-    print(f'{out.name}: {len(data["records"])} {t["unit"]}, {out.stat().st_size // 1024} KB' + note)
+    print(f'{out.name}: {len(data["records"])} {t["unit"]}, {out.stat().st_size // 1024} KB'
+          + (' (salt gjenbrukt)' if kdf else ' (nytt salt)'))
 
 
 if __name__ == '__main__':
